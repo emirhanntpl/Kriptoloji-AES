@@ -1,23 +1,59 @@
-﻿using System.Collections.Concurrent;
+﻿
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
-using System.Runtime.InteropServices.ComTypes;
-using System.Text;
+using System.Security.Cryptography;
+using System.Text.Json;
+using ChatServer.Models;
+using ChatServer.Services;
 
 namespace DefaultNamespace;
 
 public class SecureChatServer
 {
-    private static ConcurrentDictionary<string,TcpClient> connectedClients = new ConcurrentDictionary<string,TcpClient>();
+    private const int MaxPacketSize = 50 * 1024 * 1024;
+    private const int MaxKeyExchangePacketSize = 64 * 1024;
+
+    private static readonly ConcurrentDictionary<string, ConnectionState>
+        connectedClients = new();
+
+    private static readonly KeyExchangeService
+        keyExchangeService = new();
+
+    private static readonly KeyConfirmationService
+        keyConfirmationService = new();
+
+    private sealed class ConnectionState
+    {
+        public ClientSession Session { get; }
+
+        public NetworkStream Stream { get; }
+
+        public SemaphoreSlim SendLock { get; } = new(1, 1);
+
+        public string? Mode { get; set; }
+
+        public ConnectionState(ClientSession session)
+        {
+            Session = session;
+            Stream = session.Client.GetStream();
+        }
+    }
 
     static async Task Main(string[] args)
     {
         int port = 6161;
+
         TcpListener listener = new TcpListener(IPAddress.Any, port);
+
         listener.Start();
-        
-        Console.WriteLine($"[SUNUCU] Başlatıldı. {port} portu dinleniyor...");
-        Console.WriteLine("[SUNUCU] İstemcilerin bağlanması bekleniyor...\n");
+
+        Console.WriteLine(
+            $"[SUNUCU] Başlatıldı. {port} portu dinleniyor...");
+
+        Console.WriteLine(
+            "[SUNUCU] İstemcilerin bağlanması bekleniyor...\n");
 
         while (true)
         {
@@ -27,78 +63,492 @@ public class SecureChatServer
         }
     }
 
-    private  static async Task HandleClientAsync(TcpClient client)
+    // İstemci bağlantısını ve oturumunu yönetir.
+    private static async Task HandleClientAsync(TcpClient client)
     {
-        string ClientId = Guid.NewGuid().ToString().Substring(0, 8);
-        NetworkStream stream = client.GetStream();
-        
-        connectedClients.TryAdd(ClientId, client);
-        Console.WriteLine($"[BAĞLANTI] Yeni istemci bağlandı. ID: {ClientId} (Toplam İstemci: {connectedClients.Count})");
+        using var session = new ClientSession(client);
+
+        string clientId = session.ClientId;
 
         try
         {
-            byte[] lengthBuffer = new byte[4];
+            var connection = new ConnectionState(session);
+
+            Console.WriteLine(
+                $"[BAĞLANTI] Yeni istemci bağlandı. ID: {clientId}");
 
             while (true)
             {
-                int bytesRead = await stream.ReadAsync(lengthBuffer, 0, 4);
-                if (bytesRead == 4) break;
+                byte[] dataBuffer = await ReadFrameAsync(
+                    connection.Stream, MaxPacketSize);
 
-                int dataLength = BitConverter.ToInt32(lengthBuffer, 0);
-                byte[] dataBuffer = new byte[dataLength];
+                KeyExchangePacket packet =
+                    JsonSerializer.Deserialize<KeyExchangePacket>(dataBuffer)
+                    ?? throw new InvalidDataException("Paket okunamadı.");
 
-                int totalBytesRead = 0;
-                while (totalBytesRead < dataLength)
+                // Anahtar değişimi isteğini normal mesajlardan ayırır.
+                if (packet.Type == "key-exchange-init")
                 {
-                    int read = await stream.ReadAsync(dataBuffer, totalBytesRead, dataLength - totalBytesRead);
-                    if (read == 0) break;
-                    totalBytesRead += read;
+                    if (connection.Mode != null)
+                    {
+                        throw new InvalidOperationException(
+                            "Oturum modu zaten belirlenmiş.");
+                    }
 
+                    if (dataBuffer.Length > MaxKeyExchangePacketSize)
+                    {
+                        throw new InvalidDataException(
+                            "Anahtar değişimi paketi çok büyük.");
+                    }
+
+                    await HandleKeyExchangeAsync(connection, packet);
+
+                    connection.Mode = "secure";
+
+                    connectedClients.TryAdd(clientId, connection);
+
+                    Console.WriteLine(
+                        $"[GÜVENLİ OTURUM] {clientId} hazır. " +
+                        $"Algoritma: {session.KeyExchangeMethod}");
+
+                    continue;
                 }
 
-                string receivedText = Encoding.UTF8.GetString(dataBuffer);
-                Console.WriteLine($"[{ClientId}]'den veri alındı: {receivedText}");
+                // Beklenmeyen anahtar değişimi paketlerini engeller.
+                if (string.IsNullOrWhiteSpace(packet.Type) ||
+                    packet.Type.StartsWith(
+                        "key-exchange",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException(
+                        "Beklenmeyen paket türü.");
+                }
 
-                await BroadcastToOtherClientsAsync(ClientId, dataBuffer);
+                // Güvenli haberleşme kontrolü.
+                if (packet.Mode == "secure")
+                {
+                    if (connection.Mode != "secure" ||
+                        !session.IsSecure)
+                    {
+                        throw new InvalidOperationException(
+                            "Önce anahtar değişimi yapılmalıdır.");
+                    }
 
+                    // Şifreli mesaj çözme ve yeniden şifreleme
+                    // Issue #10 kapsamında gerçekleştirilecektir.
+                    Console.WriteLine(
+                        $"[BİLGİ] {clientId} güvenli paket gönderdi. " +
+                        "Güvenli mesaj yönlendirmesi henüz aktif değil.");
+
+                    await SendKeyExchangePacketAsync(
+                        connection,
+                        new KeyExchangePacket
+                        {
+                            Type = "error",
+                            Mode = "secure",
+                            Content = "Güvenli mesaj yönlendirmesi henüz aktif değil."
+                        });
+
+                    continue;
+                }
+
+                if (packet.Mode != "unsecure")
+                {
+                    throw new InvalidDataException(
+                        "Geçersiz haberleşme modu.");
+                }
+
+                // Güvenli oturumun güvensiz moda geçmesini engeller.
+                if (connection.Mode == "secure")
+                {
+                    throw new InvalidOperationException(
+                        "Güvenli oturumda şifresiz paket gönderilemez.");
+                }
+
+                // Güvensiz oturumu kaydeder.
+                if (connection.Mode == null)
+                {
+                    connection.Mode = "unsecure";
+
+                    connectedClients.TryAdd(clientId, connection);
+
+                    Console.WriteLine(
+                        $"[GÜVENSİZ OTURUM] {clientId} hazır.");
+                }
+
+                // Yalnızca oturum açmak için gönderilen paket.
+                if (packet.Type == "session-init")
+                {
+                    continue;
+                }
+
+                Console.WriteLine(
+                    $"[MESAJ] {clientId} istemcisinden " +
+                    $"{dataBuffer.Length} bayt veri alındı.");
+
+                await BroadcastToOtherClientsAsync(
+                    clientId, dataBuffer);
             }
         }
-        catch (Exception e)
+        catch (EndOfStreamException)
         {
-            Console.WriteLine($"[HATA] İstemci {ClientId} düştu: {e.Message}");
+            Console.WriteLine(
+                $"[BAĞLANTI] İstemci {clientId} bağlantıyı sonlandırdı.");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(
+                $"[HATA] İstemci {clientId}: {ex.Message}");
         }
         finally
         {
-            connectedClients.TryRemove(ClientId, out _);
-            client.Close();
-            Console.WriteLine($"[AYRILMA] İstemci bağlantısı kapatıldı. ID: {ClientId}");
+            connectedClients.TryRemove(clientId, out _);
+
+            Console.WriteLine(
+                $"[AYRILMA] İstemci bağlantısı kapatıldı. ID: {clientId}");
         }
     }
 
-    private static async Task BroadcastToOtherClientsAsync(string senderId, byte[] data)
+    // TCP üzerinden gelen paketi eksiksiz okur.
+    private static async Task<byte[]> ReadFrameAsync(
+        NetworkStream stream,
+        int maxPacketSize,
+        CancellationToken cancellationToken = default)
     {
-       
-        byte[] lengthPrefix = BitConverter.GetBytes(data.Length);
+        byte[] lengthBuffer = new byte[4];
 
-        foreach (KeyValuePair<string, TcpClient> kvp in connectedClients)
+        await stream.ReadExactlyAsync(
+            lengthBuffer, cancellationToken);
+
+        int dataLength =
+            BinaryPrimitives.ReadInt32LittleEndian(lengthBuffer);
+
+        if (dataLength <= 0 || dataLength > maxPacketSize)
         {
-            if (kvp.Key != senderId)
-            {
-                try
-                {
-                    NetworkStream otherStream = kvp.Value.GetStream();
-                    await otherStream.WriteAsync(lengthPrefix, 0, lengthPrefix.Length);
-                    await otherStream.WriteAsync(data, 0, data.Length);
-                    Console.WriteLine($"[YÖNLENDİRME] Veri {senderId} adresinden {kvp.Key} adresine iletildi.");
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"[YÖNLENDİRME HATASI] {kvp.Key} adresine gönderilemedi: {ex.Message}");
-                  
-                }
-            }
-            
+            throw new InvalidDataException(
+                "Geçersiz paket boyutu.");
         }
-        
+
+        byte[] dataBuffer = new byte[dataLength];
+
+        await stream.ReadExactlyAsync(
+            dataBuffer, cancellationToken);
+
+        return dataBuffer;
+    }
+
+    // İstemciden gelen anahtar değişimi paketini okur.
+    private static async Task<KeyExchangePacket>
+        ReadKeyExchangePacketAsync(
+            NetworkStream stream,
+            CancellationToken cancellationToken)
+    {
+        byte[] dataBuffer = await ReadFrameAsync(
+            stream,
+            MaxKeyExchangePacketSize,
+            cancellationToken);
+
+        return JsonSerializer.Deserialize<KeyExchangePacket>(dataBuffer)
+               ?? throw new InvalidDataException(
+                   "Anahtar değişimi paketi okunamadı.");
+    }
+
+    // TCP paketlerini eş zamanlı gönderimlere karşı korur.
+    private static async Task SendFrameAsync(
+        ConnectionState connection,
+        byte[] data,
+        CancellationToken cancellationToken = default)
+    {
+        await connection.SendLock.WaitAsync(cancellationToken);
+
+        try
+        {
+            byte[] lengthPrefix = new byte[4];
+
+            BinaryPrimitives.WriteInt32LittleEndian(
+                lengthPrefix, data.Length);
+
+            await connection.Stream.WriteAsync(
+                lengthPrefix, cancellationToken);
+
+            await connection.Stream.WriteAsync(
+                data, cancellationToken);
+        }
+        catch
+        {
+            connection.Session.Client.Close();
+            throw;
+        }
+        finally
+        {
+            connection.SendLock.Release();
+        }
+    }
+
+    // Anahtar değişimi ve ACK paketlerini gönderir.
+    private static async Task SendKeyExchangePacketAsync(
+        ConnectionState connection,
+        KeyExchangePacket packet,
+        CancellationToken cancellationToken = default)
+    {
+        byte[] data =
+            JsonSerializer.SerializeToUtf8Bytes(packet);
+
+        await SendFrameAsync(
+            connection, data, cancellationToken);
+    }
+
+    // İstemcinin seçtiği algoritmaya göre AES anahtarı elde eder.
+    private static async Task HandleKeyExchangeAsync(
+        ConnectionState connection,
+        KeyExchangePacket request)
+    {
+        if (request.Type != "key-exchange-init" ||
+            request.Mode != "secure")
+        {
+            throw new InvalidDataException(
+                "Geçersiz anahtar değişimi isteği.");
+        }
+
+        string method = request.Method?.ToUpperInvariant()
+            ?? throw new InvalidDataException(
+                "Anahtar değişimi yöntemi belirtilmedi.");
+
+        using var timeout = new CancellationTokenSource(
+            TimeSpan.FromSeconds(30));
+
+        CancellationToken cancellationToken = timeout.Token;
+
+        byte[] salt = RandomNumberGenerator.GetBytes(32);
+
+        byte[] aesKey;
+
+        string clientProof;
+
+        Console.WriteLine(
+            $"[ANAHTAR DEĞİŞİMİ] {method} işlemi başlatıldı.");
+
+        switch (method)
+        {
+            case "RSA":
+            {
+                using RSA rsa =
+                    keyExchangeService.GenerateRsaKeys();
+
+                string publicKey =
+                    keyExchangeService.GetRsaPublicKey(rsa);
+
+                var response = await ExchangePublicKeyAsync(
+                    connection, method, publicKey,
+                    salt, cancellationToken);
+
+                clientProof = response.Proof;
+
+                aesKey = keyExchangeService.DecryptRsaKey(
+                    response.Content, rsa);
+
+                break;
+            }
+
+            case "DH":
+            {
+                var dh =
+                    keyExchangeService.GenerateDhKeys();
+
+                string publicKey = Convert.ToBase64String(
+                    keyExchangeService.GetDhPublicKey(dh));
+
+                var response = await ExchangePublicKeyAsync(
+                    connection, method, publicKey,
+                    salt, cancellationToken);
+
+                clientProof = response.Proof;
+
+                aesKey = keyExchangeService.DeriveDhKey(
+                    dh, response.Content, salt);
+
+                break;
+            }
+
+            case "ECC":
+            {
+                using var ecdh =
+                    keyExchangeService.GenerateEcdhKeys();
+
+                string publicKey = Convert.ToBase64String(
+                    keyExchangeService.GetEcdhPublicKey(ecdh));
+
+                var response = await ExchangePublicKeyAsync(
+                    connection, method, publicKey,
+                    salt, cancellationToken);
+
+                clientProof = response.Proof;
+
+                aesKey = keyExchangeService.DeriveEcdhKey(
+                    ecdh, response.Content, salt);
+
+                break;
+            }
+
+            case "KYBER":
+            {
+                var kyber =
+                    keyExchangeService.GenerateKyberKeys();
+
+                string publicKey = Convert.ToBase64String(
+                    keyExchangeService.GetKyberPublicKey(kyber));
+
+                var response = await ExchangePublicKeyAsync(
+                    connection, method, publicKey,
+                    salt, cancellationToken);
+
+                clientProof = response.Proof;
+
+                aesKey = keyExchangeService.DeriveKyberKey(
+                    kyber, response.Content, salt);
+
+                break;
+            }
+
+            default:
+                throw new NotSupportedException(
+                    $"Desteklenmeyen algoritma: {method}");
+        }
+
+        try
+        {
+            if (aesKey.Length != 16)
+            {
+                throw new CryptographicException(
+                    "AES anahtarı 16 bayt olmalıdır.");
+            }
+
+            // İstemcinin aynı AES anahtarına sahip olduğunu doğrular.
+            bool isVerified =
+                keyConfirmationService.VerifyProof(
+                    aesKey,
+                    salt,
+                    method,
+                    "client",
+                    clientProof);
+
+            if (!isVerified)
+            {
+                throw new CryptographicException(
+                    "İstemci anahtar doğrulaması başarısız.");
+            }
+
+            // Doğrulanan AES anahtarını istemci oturumuna kaydeder.
+            connection.Session.SetAesKey(aesKey, method);
+
+            // Sunucunun doğrulama kanıtını oluşturur.
+            string serverProof =
+                keyConfirmationService.CreateProof(
+                    aesKey,
+                    salt,
+                    method,
+                    "server");
+
+            // ACK paketini istemciye gönderir.
+            var ackPacket = new KeyExchangePacket
+            {
+                Type = "key-exchange-ack",
+                Mode = "secure",
+                Method = method,
+                Content = "OK",
+                Proof = serverProof
+            };
+
+            await SendKeyExchangePacketAsync(
+                connection, ackPacket, cancellationToken);
+
+            Console.WriteLine(
+                $"[BAŞARILI] {method} anahtar değişimi tamamlandı.");
+
+            Console.WriteLine(
+                "[ACK] Anahtar doğrulaması başarılı.");
+
+            Console.WriteLine(
+                "[AES] AES-128 oturum anahtarı oluşturuldu.");
+        }
+        finally
+        {
+            // Oturumda saklanan kopya dışındaki anahtarı temizler.
+            CryptographicOperations.ZeroMemory(aesKey);
+        }
+    }
+
+    // Açık anahtarı gönderir ve istemcinin cevabını alır.
+    private static async Task<(byte[] Content, string Proof)>
+        ExchangePublicKeyAsync(
+            ConnectionState connection,
+            string method,
+            string publicKey,
+            byte[] salt,
+            CancellationToken cancellationToken)
+    {
+        var publicKeyPacket = new KeyExchangePacket
+        {
+            Type = "key-exchange-public",
+            Mode = "secure",
+            Method = method,
+            Content = publicKey,
+            Salt = Convert.ToBase64String(salt)
+        };
+
+        await SendKeyExchangePacketAsync(
+            connection, publicKeyPacket, cancellationToken);
+
+        KeyExchangePacket response =
+            await ReadKeyExchangePacketAsync(
+                connection.Stream, cancellationToken);
+
+        if (response.Type != "key-exchange-response" ||
+            response.Mode != "secure" ||
+            response.Method != method ||
+            string.IsNullOrWhiteSpace(response.Content) ||
+            string.IsNullOrWhiteSpace(response.Proof))
+        {
+            throw new InvalidDataException(
+                "Geçersiz anahtar değişimi cevabı.");
+        }
+
+        return (
+            Convert.FromBase64String(response.Content),
+            response.Proof
+        );
+    }
+
+    // Güvensiz mesajları diğer güvensiz istemcilere yönlendirir.
+    private static async Task BroadcastToOtherClientsAsync(
+        string senderId,
+        byte[] data)
+    {
+        foreach (var kvp in connectedClients)
+        {
+            if (kvp.Key == senderId)
+            {
+                continue;
+            }
+
+            if (kvp.Value.Mode != "unsecure")
+            {
+                continue;
+            }
+
+            try
+            {
+                await SendFrameAsync(kvp.Value, data);
+
+                Console.WriteLine(
+                    $"[YÖNLENDİRME] Veri {senderId} adresinden " +
+                    $"{kvp.Key} adresine iletildi.");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(
+                    $"[YÖNLENDİRME HATASI] {kvp.Key}: {ex.Message}");
+            }
+        }
     }
 }
