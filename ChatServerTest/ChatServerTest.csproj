@@ -1,7 +1,9 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+﻿
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\CryptoKeyExchange\CryptoKeyExchange.csproj" />
+    <ProjectReference Include="..\ChatServer\ChatServer.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

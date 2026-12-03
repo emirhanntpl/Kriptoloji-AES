@@ -24,6 +24,12 @@ public class SecureChatServer
     private static readonly KeyConfirmationService
         keyConfirmationService = new();
 
+    private static readonly AesEncryptionService
+        aesEncryptionService = new();
+
+    private static readonly RelayService
+        relayService = new();
+
     private sealed class ConnectionState
     {
         public ClientSession Session { get; }
@@ -134,20 +140,13 @@ public class SecureChatServer
                             "Önce anahtar değişimi yapılmalıdır.");
                     }
 
-                    // Şifreli mesaj çözme ve yeniden şifreleme
-                    // Issue #10 kapsamında gerçekleştirilecektir.
-                    Console.WriteLine(
-                        $"[BİLGİ] {clientId} güvenli paket gönderdi. " +
-                        "Güvenli mesaj yönlendirmesi henüz aktif değil.");
+                    SecureRelayPacket securePacket =
+                        JsonSerializer.Deserialize<SecureRelayPacket>(dataBuffer)
+                        ?? throw new InvalidDataException(
+                            "Şifreli paket okunamadı.");
 
-                    await SendKeyExchangePacketAsync(
-                        connection,
-                        new KeyExchangePacket
-                        {
-                            Type = "error",
-                            Mode = "secure",
-                            Content = "Güvenli mesaj yönlendirmesi henüz aktif değil."
-                        });
+                    await HandleSecureRelayAsync(
+                        connection, securePacket);
 
                     continue;
                 }
@@ -311,8 +310,8 @@ public class SecureChatServer
         }
 
         string method = request.Method?.ToUpperInvariant()
-            ?? throw new InvalidDataException(
-                "Anahtar değişimi yöntemi belirtilmedi.");
+                        ?? throw new InvalidDataException(
+                            "Anahtar değişimi yöntemi belirtilmedi.");
 
         using var timeout = new CancellationTokenSource(
             TimeSpan.FromSeconds(30));
@@ -551,4 +550,114 @@ public class SecureChatServer
             }
         }
     }
+
+    // Gönderenin oturum anahtarıyla şifreyi çözer.
+
+    private static async Task HandleSecureRelayAsync(
+        ConnectionState connection,
+        SecureRelayPacket packet)
+    {
+        byte[] senderKey =
+            connection.Session.GetAesKeyCopy()
+            ?? throw new CryptographicException(
+                "Gönderenin AES anahtarı bulunamadı.");
+
+        RelayPayload payload;
+
+        try
+        {
+            payload = aesEncryptionService.Decrypt(
+                packet,
+                senderKey,
+                AesEncryptionService.ClientToServer);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(senderKey);
+        }
+
+        string senderId = connection.Session.ClientId;
+
+        Console.WriteLine(
+            $"[ŞİFRE ÇÖZÜLDÜ] {senderId}");
+
+        await relayService.ProcessPayloadAsync(
+            payload, senderId);
+
+        await BroadcastSecureAsync(senderId, payload);
+    }
+
+    // Her güvenli alıcı için veriyi yeniden şifreler.
+
+    private static async Task BroadcastSecureAsync(
+        string senderId,
+        RelayPayload payload)
+    {
+        foreach (var kvp in connectedClients)
+        {
+            if (kvp.Key == senderId)
+            {
+                continue;
+            }
+
+            ConnectionState recipient = kvp.Value;
+
+            if (recipient.Mode != "secure")
+            {
+                continue;
+            }
+
+            try
+            {
+                byte[]? recipientKey =
+                    recipient.Session.GetAesKeyCopy();
+
+                if (recipientKey == null)
+                {
+                    continue;
+                }
+
+                SecureRelayPacket encryptedPacket;
+
+                try
+                {
+                    encryptedPacket =
+                        aesEncryptionService.Encrypt(
+                            payload,
+                            recipientKey,
+                            AesEncryptionService.ServerToClient);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(
+                        recipientKey);
+                }
+
+                byte[] data =
+                    JsonSerializer.SerializeToUtf8Bytes(
+                        encryptedPacket);
+
+                if (data.Length > MaxPacketSize)
+                {
+                    throw new InvalidDataException(
+                        "Şifreli paket boyutu sınırı aşıldı.");
+                }
+
+                await SendFrameAsync(recipient, data);
+
+                Console.WriteLine(
+                    $"[YENİDEN ŞİFRELENDİ] {senderId} -> {kvp.Key}");
+
+                Console.WriteLine(
+                    "[GÜVENLİ YÖNLENDİRME] Veri başarıyla iletildi.");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(
+                    $"[GÜVENLİ YÖNLENDİRME HATASI] " +
+                    $"{kvp.Key}: {ex.Message}");
+            }
+        }
+    }
 }
+    

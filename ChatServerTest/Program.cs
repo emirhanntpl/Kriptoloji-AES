@@ -39,10 +39,13 @@ catch (Exception ex)
     Console.WriteLine($"[BAŞARISIZ] {ex.Message}");
 }
 
-Console.WriteLine($"\nTest sonucu: {passed}/5");
+Console.WriteLine("\n--- Güvenli Mesajlaşma Testleri ---");
 
-Environment.ExitCode = passed == 5 ? 0 : 1;
+passed += await RelayIntegrationTests.RunAsync();
 
+Console.WriteLine($"\nTest sonucu: {passed}/8");
+
+Environment.ExitCode = passed == 8 ? 0 : 1;
 static async Task TestKeyExchangeAsync(
     string method,
     bool invalidProof = false)
