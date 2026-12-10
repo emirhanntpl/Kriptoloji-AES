@@ -1,0 +1,22 @@
+{
+  "RunId": "1d929158416f41d9b18a32f77a08bfef",
+  "StartedAtUtc": "2026-12-10T12:20:28.3092599+00:00",
+  "CompletedAtUtc": "2026-12-10T12:20:28.9263672+00:00",
+  "MeasurementMode": "Local cryptographic operations",
+  "ClientOperatingSystem": "Fedora Linux 44 (Workstation Edition)",
+  "LinuxDistribution": "PRETTY_NAME=\u0022Fedora Linux 44 (Workstation Edition)\u0022",
+  "ClientProcessor": "12th Gen Intel(R) Core(TM) i5-12500H",
+  "ClientLogicalProcessorCount": 16,
+  "ClientArchitecture": "X64",
+  "DotNetRuntime": ".NET 10.0.16",
+  "BuildConfiguration": "Release",
+  "IterationsPerAlgorithm": 10,
+  "WarmupIterationsPerAlgorithm": 1,
+  "IsHighResolution": true,
+  "Frequency": 1000000000,
+  "ServerHost": null,
+  "ServerPort": null,
+  "ServerEnvironment": null,
+  "TcpNoDelay": null,
+  "Scope": "Key generation includes public export; DH/ECDH: two key pairs, RSA/ML-KEM: one. Exchange includes both endpoints and KDF where used."
+}

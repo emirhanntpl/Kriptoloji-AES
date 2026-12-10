@@ -1,0 +1,22 @@
+{
+  "RunId": "5bd9b102bbc449dd93e0ff0fa538cf7f",
+  "StartedAtUtc": "2026-12-10T12:20:44.0831168+00:00",
+  "CompletedAtUtc": "2026-12-10T12:20:48.23332+00:00",
+  "MeasurementMode": "TCP application handshake",
+  "ClientOperatingSystem": "Fedora Linux 44 (Workstation Edition)",
+  "LinuxDistribution": "PRETTY_NAME=\u0022Fedora Linux 44 (Workstation Edition)\u0022",
+  "ClientProcessor": "12th Gen Intel(R) Core(TM) i5-12500H",
+  "ClientLogicalProcessorCount": 16,
+  "ClientArchitecture": "X64",
+  "DotNetRuntime": ".NET 10.0.16",
+  "BuildConfiguration": "Release",
+  "IterationsPerAlgorithm": 10,
+  "WarmupIterationsPerAlgorithm": 1,
+  "IsHighResolution": true,
+  "Frequency": 1000000000,
+  "ServerHost": "127.0.0.1",
+  "ServerPort": 6161,
+  "ServerEnvironment": "Not collected by the protocol; document separately.",
+  "TcpNoDelay": false,
+  "Scope": "After TCP connect, before init serialization through validated ACK proof. UTF-8 JSON plus 4-byte prefixes; excludes TCP/IP/link headers. Not pure network latency."
+}
