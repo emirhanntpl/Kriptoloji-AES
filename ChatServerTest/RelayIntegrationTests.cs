@@ -70,11 +70,17 @@ public static class RelayIntegrationTests
 
         await TestRelayAsync(payload);
 
+#if DEBUG
+        const string configuration = "Debug";
+#else
+        const string configuration = "Release";
+#endif
+
         string directory = Path.Combine(
             Directory.GetCurrentDirectory(),
             "ChatServer",
             "bin",
-            "Debug",
+            configuration,
             "net10.0",
             "ReceivedFiles");
 
