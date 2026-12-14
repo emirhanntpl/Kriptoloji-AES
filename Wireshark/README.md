@@ -92,7 +92,7 @@ dotnet run --project ChatClient/ChatClient.csproj -c Release
 ```
 
 1. İki arayüzde de IP=A'nın LAN adresi, port=`6161` girip **Bağlan** düğmesine basın.
-2. **Her istemciden bir başlangıç mesajı gönderin**: örneğin birinden `hazir-A`, diğerinden `hazir-B`. Mevcut `ChatClient` bağlanırken `session-init` göndermiyor; sunucu istemciyi ancak ilk güvensiz paket geldiğinde kaydediyor. Bu nedenle ilk başlangıç mesajının karşı pencerede görünmemesi mümkündür.
+2. Her iki istemcide bağlantı kurulduktan sonra devam edin. `ChatClient` bağlanırken `session-init` gönderir. Sunucu oturumu kaydeder ve `session-ready` yanıtı gönderir.
 3. İki oturum da kaydolduktan sonra birinci pencereden `WIRESHARK_UNSECURE_METIN_01` mesajını gönderin. İkinci pencerede aynı metnin alındığını doğrulayın.
 4. Birinci pencerede **PDF Dosyası Seç ve Gönder** düğmesiyle hazırladığınız gerçek PDF'yi gönderin. İkinci pencerenin kayıt yolunu not edin. Alıcı dosyası uygulamanın `Downloads` klasörüne yazılır.
 5. Alınan dosyanın SHA-256 değerini `Get-FileHash` ile hesaplayıp orijinaliyle karşılaştırın. Kayıtları durdurup `unsecure` klasörüne kaydedin.

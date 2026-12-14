@@ -2,7 +2,7 @@
 
 ## Kapsam ve tamamlanma durumu
 
-Bu rapor, [#7 anahtar değişimi](https://github.com/emirhanntpl/Kriptoloji-AES/issues/7) ve [#8 performans ölçümü](https://github.com/emirhanntpl/Kriptoloji-AES/issues/8) gereksinimleri için mevcut implementasyonları inceler. Kaynak tabanı `15df77b8a8a687a059f5696173107be7c8e3ba2d`, dal `feature/key-exchange-benchmark`; bu rapor ve benchmark eklemeleri henüz commit edilmemiştir.
+Bu rapor, [#7 anahtar değişimi](https://github.com/emirhanntpl/Kriptoloji-AES/issues/7) ve [#8 performans ölçümü](https://github.com/emirhanntpl/Kriptoloji-AES/issues/8) gereksinimleri için mevcut implementasyonları inceler. Kaynak tabanı `15df77b8a8a687a059f5696173107be7c8e3ba2d`, dal `feature/key-exchange-benchmark`; ölçümler daha sonra `e71d8ec` commit’iyle kaydedilmiştir.
 
 Dört algoritma için 40 yerel tur ve gerçek sunucu sürecine 40 ayrı TCP handshake ölçülmüştür. Her algoritmanın ayrıca bir ısınma turu vardır; bu turlar sonuçlara dahil değildir. Ağ deneyi aynı bilgisayarda `127.0.0.1:6161` üzerinden yapılmıştır. İki fiziksel bilgisayarda Wireshark kaydı **henüz yapılmamıştır**; #8'in bu kabul koşulu açık kalmaktadır. Kayıt adımları [Wireshark rehberindedir](../Wireshark/README.md).
 

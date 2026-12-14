@@ -4,6 +4,8 @@ Mevcut RSA-2048, DH ffdhe2048, ECDH P-256 ve ML-KEM-768 implementasyonlarını �
 
 [Gerçek sonuçlar ve karşılaştırma raporu](REPORT.md) · [İki fiziksel bilgisayarda Wireshark rehberi](../Wireshark/README.md)
 
+14 Aralık 2026 ölçümleri [denetim tablosunda](../docs/PROJE-DENETIMI.md#ölçüm-koşulları) ve [CSV klasöründe](Results/2026-12-14-loopback/) bulunur. Bunlar aynı bilgisayardaki iki bağımsız 40 turluk Release koşusudur.
+
 ## Derleme ve yerel ölçüm
 
 Komutları deponun kökünde çalıştırın. .NET 10 SDK gereklidir; mevcut Bouncy Castle bağımlılığı kullanılır, benchmark için yeni NuGet paketi yoktur.

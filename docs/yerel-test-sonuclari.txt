@@ -1,0 +1,18 @@
+[BAŞARILI] RSA anahtar değişimi ve ACK
+[BAŞARILI] DH anahtar değişimi ve ACK
+[BAŞARILI] ECC anahtar değişimi ve ACK
+[BAŞARILI] KYBER anahtar değişimi ve ACK
+[BAŞARILI] Hatalı kanıt reddi
+[BAŞARILI] Güvenli metin aktarımı
+[BAŞARILI] Tek çerçeveli güvenli PDF uyumluluğu
+[BAŞARILI] Hatalı HMAC kontrolü
+[BAŞARILI] Güvensiz çift yönlü metin ve PDF bütünlüğü
+[BAŞARILI] TCP parçalı, bitişik ve eksik çerçeve, yeniden bağlantı
+[BAŞARILI] Parçalı PDF ile eski güvenli alıcı uyumluluğu
+[BAŞARILI] Yarım PDF aktarımı geçici dosyayı temizler
+[BAŞARILI] RSA çift yönlü metin ve parçalı PDF
+[BAŞARILI] DH çift yönlü metin ve parçalı PDF
+[BAŞARILI] ECC çift yönlü metin ve parçalı PDF
+[BAŞARILI] KYBER çift yönlü metin ve parçalı PDF
+[BAŞARILI] NIST AES-128 ve .NET karşılaştırması
+Test sonucu: 17/17
