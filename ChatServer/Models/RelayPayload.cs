@@ -1,4 +1,6 @@
-﻿namespace ChatServer.Models;
+﻿using System.Text.Json.Serialization;
+
+namespace ChatServer.Models;
 
 public sealed class RelayPayload
 {
@@ -9,4 +11,13 @@ public sealed class RelayPayload
     public string? FileName { get; set; }
 
     public string? Content { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? TransferId { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ChunkIndex { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ChunkCount { get; set; }
 }

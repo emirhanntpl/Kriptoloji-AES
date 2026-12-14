@@ -38,6 +38,10 @@ public class SecureChatServer
 
         public SemaphoreSlim SendLock { get; } = new(1, 1);
 
+        public SemaphoreSlim FileSendLock { get; } = new(1, 1);
+
+        public bool SupportsPdfChunks { get; set; }
+
         public string? Mode { get; set; }
 
         public ConnectionState(ClientSession session)
@@ -61,18 +65,43 @@ public class SecureChatServer
         Console.WriteLine(
             "[SUNUCU] İstemcilerin bağlanması bekleniyor...\n");
 
-        while (true)
-        {
-            TcpClient client = await listener.AcceptTcpClientAsync();
+        using var shutdown = new CancellationTokenSource();
+        var handlers = new HashSet<Task>();
 
-            _ = HandleClientAsync(client);
+        void Stop(object? sender, ConsoleCancelEventArgs eventArgs)
+        {
+            eventArgs.Cancel = true;
+            shutdown.Cancel();
+        }
+
+        Console.CancelKeyPress += Stop;
+        try
+        {
+            while (!shutdown.IsCancellationRequested)
+            {
+                TcpClient client = await listener.AcceptTcpClientAsync(shutdown.Token);
+                handlers.RemoveWhere(task => task.IsCompleted);
+                handlers.Add(HandleClientAsync(client, shutdown.Token));
+            }
+        }
+        catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            Console.CancelKeyPress -= Stop;
+            listener.Stop();
+            shutdown.Cancel();
+            await Task.WhenAll(handlers);
         }
     }
 
     // İstemci bağlantısını ve oturumunu yönetir.
-    private static async Task HandleClientAsync(TcpClient client)
+    private static async Task HandleClientAsync(TcpClient client, CancellationToken shutdownToken)
     {
         using var session = new ClientSession(client);
+        using var shutdownRegistration = shutdownToken.Register(client.Dispose);
+        await using var pdfTransfer = new PdfTransfer(relayService.DownloadDirectory);
 
         string clientId = session.ClientId;
 
@@ -107,6 +136,7 @@ public class SecureChatServer
                             "Anahtar değişimi paketi çok büyük.");
                     }
 
+                    connection.SupportsPdfChunks = packet.SupportsPdfChunks;
                     await HandleKeyExchangeAsync(connection, packet);
 
                     connection.Mode = "secure";
@@ -146,7 +176,7 @@ public class SecureChatServer
                             "Şifreli paket okunamadı.");
 
                     await HandleSecureRelayAsync(
-                        connection, securePacket);
+                        connection, securePacket, pdfTransfer, shutdownToken);
 
                     continue;
                 }
@@ -175,15 +205,19 @@ public class SecureChatServer
                         $"[GÜVENSİZ OTURUM] {clientId} hazır.");
                 }
 
-                // Yalnızca oturum açmak için gönderilen paket.
+                // İstemci kayıt işleminin bittiğini bildirir.
                 if (packet.Type == "session-init")
                 {
+                    await SendFrameAsync(connection, JsonSerializer.SerializeToUtf8Bytes(
+                        new RelayPayload { Mode = "unsecure", Type = "session-ready" }),
+                        shutdownToken);
                     continue;
                 }
 
-                Console.WriteLine(
-                    $"[MESAJ] {clientId} istemcisinden " +
-                    $"{dataBuffer.Length} bayt veri alındı.");
+                RelayPayload payload = JsonSerializer.Deserialize<RelayPayload>(dataBuffer)
+                    ?? throw new InvalidDataException("Açık paket okunamadı.");
+
+                await relayService.ProcessPayloadAsync(payload, clientId, "unsecure");
 
                 await BroadcastToOtherClientsAsync(
                     clientId, dataBuffer);
@@ -455,7 +489,8 @@ public class SecureChatServer
                 Mode = "secure",
                 Method = method,
                 Content = "OK",
-                Proof = serverProof
+                Proof = serverProof,
+                SupportsPdfChunks = connection.SupportsPdfChunks
             };
 
             await SendKeyExchangePacketAsync(
@@ -555,7 +590,9 @@ public class SecureChatServer
 
     private static async Task HandleSecureRelayAsync(
         ConnectionState connection,
-        SecureRelayPacket packet)
+        SecureRelayPacket packet,
+        PdfTransfer pdfTransfer,
+        CancellationToken token)
     {
         byte[] senderKey =
             connection.Session.GetAesKeyCopy()
@@ -581,83 +618,118 @@ public class SecureChatServer
         Console.WriteLine(
             $"[ŞİFRE ÇÖZÜLDÜ] {senderId}");
 
-        await relayService.ProcessPayloadAsync(
-            payload, senderId);
+        if (payload.Type == PdfTransfer.PacketType)
+        {
+            string? path = await pdfTransfer.AppendAsync(payload, token);
+            if (path != null)
+            {
+                Console.WriteLine($"[ÇÖZÜLEN PDF] {senderId}: {path}");
+                await BroadcastSecureAsync(senderId, payload, path, token);
+            }
 
-        await BroadcastSecureAsync(senderId, payload);
+            return;
+        }
+
+        await relayService.ProcessPayloadAsync(payload, senderId, "secure");
+        await BroadcastSecureAsync(senderId, payload, null, token);
     }
 
     // Her güvenli alıcı için veriyi yeniden şifreler.
 
     private static async Task BroadcastSecureAsync(
         string senderId,
-        RelayPayload payload)
+        RelayPayload payload,
+        string? savedPdf,
+        CancellationToken token)
     {
         foreach (var kvp in connectedClients)
         {
-            if (kvp.Key == senderId)
+            ConnectionState recipient = kvp.Value;
+
+            if (kvp.Key == senderId || recipient.Mode != "secure")
             {
                 continue;
             }
 
-            ConnectionState recipient = kvp.Value;
-
-            if (recipient.Mode != "secure")
+            byte[]? recipientKey = recipient.Session.GetAesKeyCopy();
+            if (recipientKey == null)
             {
                 continue;
             }
 
             try
             {
-                byte[]? recipientKey =
-                    recipient.Session.GetAesKeyCopy();
-
-                if (recipientKey == null)
+                if (savedPdf == null)
                 {
-                    continue;
+                    await SendSecurePayloadAsync(recipient, payload, recipientKey, token);
+                }
+                else if (recipient.SupportsPdfChunks)
+                {
+                    await recipient.FileSendLock.WaitAsync(token);
+                    try
+                    {
+                        await foreach (var chunk in PdfTransfer.ReadChunksAsync(
+                            savedPdf, payload.FileName!, token))
+                        {
+                            await SendSecurePayloadAsync(recipient, chunk, recipientKey, token);
+                        }
+                    }
+                    catch
+                    {
+                        // Alıcı oturumunda yarım aktarım bırakma.
+                        recipient.Session.Client.Close();
+                        throw;
+                    }
+                    finally
+                    {
+                        recipient.FileSendLock.Release();
+                    }
+                }
+                else
+                {
+                    // Eski istemcinin tek çerçeveli PDF protokolünü koru.
+                    byte[] bytes = await File.ReadAllBytesAsync(savedPdf, token);
+                    try
+                    {
+                        var legacyPayload = new RelayPayload
+                        {
+                            Mode = "secure",
+                            Type = "file",
+                            FileName = payload.FileName,
+                            Content = Convert.ToBase64String(bytes)
+                        };
+                        await SendSecurePayloadAsync(recipient, legacyPayload, recipientKey, token);
+                    }
+                    finally
+                    {
+                        CryptographicOperations.ZeroMemory(bytes);
+                    }
                 }
 
-                SecureRelayPacket encryptedPacket;
-
-                try
-                {
-                    encryptedPacket =
-                        aesEncryptionService.Encrypt(
-                            payload,
-                            recipientKey,
-                            AesEncryptionService.ServerToClient);
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(
-                        recipientKey);
-                }
-
-                byte[] data =
-                    JsonSerializer.SerializeToUtf8Bytes(
-                        encryptedPacket);
-
-                if (data.Length > MaxPacketSize)
-                {
-                    throw new InvalidDataException(
-                        "Şifreli paket boyutu sınırı aşıldı.");
-                }
-
-                await SendFrameAsync(recipient, data);
-
-                Console.WriteLine(
-                    $"[YENİDEN ŞİFRELENDİ] {senderId} -> {kvp.Key}");
-
-                Console.WriteLine(
-                    "[GÜVENLİ YÖNLENDİRME] Veri başarıyla iletildi.");
+                Console.WriteLine($"[YENİDEN ŞİFRELENDİ] {senderId} -> {kvp.Key}");
             }
             catch (Exception ex)
             {
-                Console.WriteLine(
-                    $"[GÜVENLİ YÖNLENDİRME HATASI] " +
-                    $"{kvp.Key}: {ex.Message}");
+                Console.WriteLine($"[GÜVENLİ YÖNLENDİRME HATASI] {kvp.Key}: {ex.Message}");
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(recipientKey);
             }
         }
     }
+
+    private static async Task SendSecurePayloadAsync(
+        ConnectionState recipient, RelayPayload payload, byte[] key, CancellationToken token)
+    {
+        SecureRelayPacket packet = aesEncryptionService.Encrypt(
+            payload, key, AesEncryptionService.ServerToClient);
+        byte[] data = JsonSerializer.SerializeToUtf8Bytes(packet);
+        if (data.Length > MaxPacketSize)
+        {
+            throw new InvalidDataException("Şifreli paket boyutu sınırı aşıldı.");
+        }
+
+        await SendFrameAsync(recipient, data, token);
+    }
 }
-    

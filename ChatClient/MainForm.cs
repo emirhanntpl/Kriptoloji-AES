@@ -23,6 +23,7 @@ public partial class MainForm : Form
         _networkService.OnDisconnected += HandleDisconnected;
 
         InitializeCustomUI();
+        FormClosed += (_, _) => _networkService.Disconnect();
     }
 
     private void InitializeCustomUI()
@@ -69,17 +70,29 @@ public partial class MainForm : Form
 
     private async Task ConnectAsync()
     {
+        if (_networkService.IsConnected)
+        {
+            _networkService.Disconnect();
+            return;
+        }
+
+        btnConnect.Enabled = false;
         try
         {
-            btnConnect.Enabled = false;
             await _networkService.ConnectAsync(txtIp.Text.Trim(), int.Parse(txtPort.Text.Trim()));
-            btnConnect.Text = "Bağlandı";
-            btnConnect.BackColor = Color.LightGray;
+            if (_networkService.IsConnected)
+            {
+                btnConnect.Text = "Bağlantıyı kes";
+                btnConnect.BackColor = Color.LightGray;
+            }
         }
         catch (Exception ex)
         {
-            btnConnect.Enabled = true;
             MessageBox.Show($"Bağlantı hatası: {ex.Message}", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            btnConnect.Enabled = true;
         }
     }
 
@@ -88,38 +101,66 @@ public partial class MainForm : Form
         string text = txtMessage.Text.Trim();
         if (string.IsNullOrEmpty(text)) return;
 
-        var packet = new NetworkPacket { Type = "text", Mode = "unsecure", Content = text };
-        await _networkService.SendPacketAsync(packet);
-        Log($"Ben (Metin): {text}");
-        txtMessage.Clear();
+        try
+        {
+            var packet = new NetworkPacket { Type = "text", Mode = "unsecure", Content = text };
+            await _networkService.SendPacketAsync(packet);
+            Log($"Ben (Metin): {text}");
+            txtMessage.Clear();
+        }
+        catch (Exception ex)
+        {
+            Log($"[GÖNDERİM HATASI] {ex.Message}");
+        }
     }
 
     private async Task SendPdfAsync()
     {
-        using OpenFileDialog ofd = new OpenFileDialog { Filter = "PDF Dosyaları (*.pdf)|*.pdf" };
-        if (ofd.ShowDialog() == DialogResult.OK)
+        using var dialog = new OpenFileDialog { Filter = "PDF Dosyaları (*.pdf)|*.pdf" };
+        if (dialog.ShowDialog() != DialogResult.OK)
         {
-            var packet = await FileService.PreparePdfPacketAsync(ofd.FileName);
+            return;
+        }
+
+        try
+        {
+            var packet = await FileService.PreparePdfPacketAsync(dialog.FileName);
             await _networkService.SendPacketAsync(packet);
             Log($"Ben (Dosya): {packet.FileName} gönderildi.");
+        }
+        catch (Exception ex)
+        {
+            Log($"[GÖNDERİM HATASI] {ex.Message}");
         }
     }
 
     private async void HandlePacketReceived(NetworkPacket packet)
     {
-        if (packet.Type == "text")
+        try
         {
-            Log($"Karşı Taraf (Metin): {packet.Content}");
+            if (packet.Type == "text")
+            {
+                Log($"Karşı Taraf (Metin): {packet.Content}");
+            }
+            else if (packet.Type == "file")
+            {
+                string savedPath = await FileService.SaveReceivedPdfAsync(packet.Content ?? "");
+                Log($"Karşı Taraf (Dosya): {packet.FileName} alındı -> {savedPath}");
+            }
         }
-        else if (packet.Type == "file")
+        catch (Exception ex)
         {
-            string savedPath = await FileService.SaveReceivedPdfAsync(packet.FileName ?? "dosya.pdf", packet.Content ?? "");
-            Log($"Karşı Taraf (Dosya): {packet.FileName} alındı -> {savedPath}");
+            Log($"[ALIM HATASI] {ex.Message}");
         }
     }
 
     private void HandleDisconnected()
     {
+        if (Disposing || IsDisposed)
+        {
+            return;
+        }
+
         if (InvokeRequired)
         {
             Invoke(new Action(HandleDisconnected));
@@ -132,6 +173,11 @@ public partial class MainForm : Form
 
     private void Log(string message)
     {
+        if (Disposing || IsDisposed)
+        {
+            return;
+        }
+
         if (InvokeRequired)
         {
             Invoke(new Action(() => Log(message)));

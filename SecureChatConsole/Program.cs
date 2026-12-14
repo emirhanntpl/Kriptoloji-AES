@@ -25,7 +25,6 @@ internal static class Program
 public sealed class SecureChatForm : Form
 {
     private const int MaxPacketSize = 50 * 1024 * 1024;
-    private const int MaxPdfSize = 20 * 1024 * 1024;
 
     private readonly TextBox ipBox = new()
     {
@@ -89,6 +88,7 @@ public sealed class SecureChatForm : Form
     private CancellationTokenSource? lifetime;
     private Task? activeSend;
 
+    private bool chunkedPdf;
     private bool connected;
     private bool closing;
 
@@ -270,7 +270,7 @@ public sealed class SecureChatForm : Form
 
                 Log("[BAĞLANTI] Sunucuya bağlanıldı.");
 
-                aesKey = await ExchangeKeyAsync(
+                (aesKey, chunkedPdf) = await ExchangeKeyAsync(
                     stream, method, timeout.Token);
             }
 
@@ -422,14 +422,28 @@ public sealed class SecureChatForm : Form
         CancellationToken token)
     {
         byte[]? fileBytes = null;
+        bool transferStarted = false;
 
         try
         {
+            if (filePath != null && chunkedPdf)
+            {
+                await foreach (var chunk in PdfTransfer.ReadChunksAsync(
+                    filePath, Path.GetFileName(filePath), token))
+                {
+                    transferStarted = true;
+                    await SendEncryptedAsync(networkStream, chunk, key, token);
+                }
+
+                Log($"Ben (Şifreli PDF): {Path.GetFileName(filePath)}");
+                return;
+            }
+
             RelayPayload payload;
 
             if (filePath != null)
             {
-                if (new FileInfo(filePath).Length > MaxPdfSize)
+                if (new FileInfo(filePath).Length > PdfTransfer.MaxSize)
                 {
                     throw new InvalidDataException(
                         "PDF en fazla 20 MB olabilir.");
@@ -438,7 +452,7 @@ public sealed class SecureChatForm : Form
                 fileBytes = await File.ReadAllBytesAsync(
                     filePath, token);
 
-                if (fileBytes.Length > MaxPdfSize ||
+                if (fileBytes.Length > PdfTransfer.MaxSize ||
                     !fileBytes.AsSpan().StartsWith("%PDF-"u8))
                 {
                     throw new InvalidDataException(
@@ -463,14 +477,7 @@ public sealed class SecureChatForm : Form
                 };
             }
 
-            SecureRelayPacket packet = await Task.Run(
-                () => aesService.Encrypt(
-                    payload,
-                    key,
-                    AesEncryptionService.ClientToServer),
-                token);
-
-            await SendAsync(networkStream, packet, token);
+            await SendEncryptedAsync(networkStream, payload, key, token);
 
             if (filePath != null)
             {
@@ -492,7 +499,7 @@ public sealed class SecureChatForm : Form
         {
             Log($"[GÖNDERİM HATASI] {ex.Message}");
 
-            if (ex is IOException ||
+            if (transferStarted || ex is IOException ||
                 ex is SocketException ||
                 ex is ObjectDisposedException)
             {
@@ -511,12 +518,25 @@ public sealed class SecureChatForm : Form
         }
     }
 
+    private async Task SendEncryptedAsync(
+        NetworkStream networkStream, RelayPayload payload, byte[] key, CancellationToken token)
+    {
+        SecureRelayPacket packet = await Task.Run(
+            () => aesService.Encrypt(payload, key, AesEncryptionService.ClientToServer),
+            token);
+
+        await SendAsync(networkStream, packet, token);
+    }
+
     // Gelen şifreli verilerin şifresini çözer.
     private async Task ReceiveAsync(
         NetworkStream networkStream,
         byte[] key,
         CancellationToken token)
     {
+        await using var pdfTransfer = new PdfTransfer(
+            Path.Combine(AppContext.BaseDirectory, "Downloads"));
+
         while (!token.IsCancellationRequested)
         {
             SecureRelayPacket packet =
@@ -543,6 +563,15 @@ public sealed class SecureChatForm : Form
             else if (payload.Type == "file")
             {
                 await SaveReceivedPdfAsync(payload, token);
+            }
+            else if (payload.Type == PdfTransfer.PacketType)
+            {
+                string? path = await pdfTransfer.AppendAsync(payload, token);
+                if (path != null)
+                {
+                    Log($"[PDF ALINDI] {payload.FileName}");
+                    Log($"[KAYDEDİLDİ] {path}");
+                }
             }
             else
             {
@@ -590,7 +619,7 @@ public sealed class SecureChatForm : Form
     }
 
     // RSA, DH, ECC ve KYBER anahtar değişimi.
-    private static async Task<byte[]> ExchangeKeyAsync(
+    private static async Task<(byte[] Key, bool SupportsPdfChunks)> ExchangeKeyAsync(
         NetworkStream networkStream,
         string method,
         CancellationToken token)
@@ -599,7 +628,8 @@ public sealed class SecureChatForm : Form
         {
             Type = "key-exchange-init",
             Mode = "secure",
-            Method = method
+            Method = method,
+            SupportsPdfChunks = true
         }, token);
 
         KeyExchangePacket publicPacket =
@@ -762,7 +792,7 @@ public sealed class SecureChatForm : Form
                     "Sunucu doğrulaması başarısız.");
             }
 
-            return key;
+            return (key, ack.SupportsPdfChunks);
         }
         catch
         {

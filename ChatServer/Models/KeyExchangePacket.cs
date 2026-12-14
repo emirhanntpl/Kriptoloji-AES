@@ -1,4 +1,6 @@
-﻿namespace ChatServer.Models;
+﻿using System.Text.Json.Serialization;
+
+namespace ChatServer.Models;
 
 public sealed class KeyExchangePacket
 {
@@ -13,4 +15,7 @@ public sealed class KeyExchangePacket
     public string? Salt { get; set; }
 
     public string? Proof { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SupportsPdfChunks { get; set; }
 }

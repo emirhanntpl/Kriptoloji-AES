@@ -6,15 +6,16 @@ namespace ChatServer.Services;
 
 public sealed class RelayService
 {
-    private readonly string downloadDirectory =
+    internal string DownloadDirectory { get; } =
         Path.Combine(AppContext.BaseDirectory, "ReceivedFiles");
 
     // Şifresi çözülen mesajı veya PDF dosyasını işler.
     public async Task ProcessPayloadAsync(
         RelayPayload payload,
-        string senderId)
+        string senderId,
+        string mode)
     {
-        if (payload.Mode != "secure")
+        if (payload.Mode != mode)
         {
             throw new InvalidDataException(
                 "Geçersiz haberleşme modu.");
@@ -26,6 +27,8 @@ public sealed class RelayService
                 "Mesaj içeriği boş olamaz.");
         }
 
+        string label = mode == "secure" ? "ÇÖZÜLEN" : "AÇIK";
+
         switch (payload.Type)
         {
             case "text":
@@ -35,7 +38,7 @@ public sealed class RelayService
                         char.IsControl(c) ? ' ' : c));
 
                 Console.WriteLine(
-                    $"[ÇÖZÜLEN MESAJ] {senderId}: {message}");
+                    $"[{label} MESAJ] {senderId}: {message}");
 
                 break;
             }
@@ -45,7 +48,7 @@ public sealed class RelayService
                 string filePath = await SavePdfAsync(payload);
 
                 Console.WriteLine(
-                    $"[ÇÖZÜLEN PDF] {senderId} tarafından gönderildi.");
+                    $"[{label} PDF] {senderId} tarafından gönderildi.");
 
                 Console.WriteLine(
                     $"[DOSYA KAYDEDİLDİ] {filePath}");
@@ -63,30 +66,11 @@ public sealed class RelayService
     private async Task<string> SavePdfAsync(
         RelayPayload payload)
     {
-        if (string.IsNullOrWhiteSpace(payload.FileName))
-        {
-            throw new InvalidDataException(
-                "Dosya adı belirtilmedi.");
-        }
+        string fileName = PdfTransfer.ValidateFileName(payload.FileName);
 
-        string fileName = payload.FileName;
-
-        if (fileName.Length > 180 ||
-            fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
-            fileName.IndexOfAny("/\\:*?\"<>|".ToCharArray()) >= 0 ||
-            fileName.Any(char.IsControl))
+        if (payload.Content!.Length > ((PdfTransfer.MaxSize + 2) / 3) * 4)
         {
-            throw new InvalidDataException(
-                "Geçersiz dosya adı.");
-        }
-
-        if (!string.Equals(
-                Path.GetExtension(fileName),
-                ".pdf",
-                StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidDataException(
-                "Yalnızca PDF dosyaları desteklenmektedir.");
+            throw new InvalidDataException("PDF en fazla 20 MiB olabilir.");
         }
 
         byte[] fileBytes =
@@ -94,19 +78,20 @@ public sealed class RelayService
 
         try
         {
-            if (!fileBytes.AsSpan().StartsWith("%PDF-"u8))
+            if (fileBytes.Length > PdfTransfer.MaxSize ||
+                !fileBytes.AsSpan().StartsWith("%PDF-"u8))
             {
                 throw new InvalidDataException(
                     "Gönderilen veri PDF biçiminde değil.");
             }
 
-            Directory.CreateDirectory(downloadDirectory);
+            Directory.CreateDirectory(DownloadDirectory);
 
             string uniqueFileName =
                 $"{Guid.NewGuid():N}_{fileName}";
 
             string fullPath = Path.Combine(
-                downloadDirectory, uniqueFileName);
+                DownloadDirectory, uniqueFileName);
 
             await File.WriteAllBytesAsync(
                 fullPath, fileBytes);
