@@ -5,55 +5,68 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using CryptoKeyExchange;
+using ChatServer.Models;
 
 string[] methods = { "RSA", "DH", "ECC", "KYBER" };
 
-int passed = 0;
+var relay = new RelayIntegrationTests(ConnectSecureAsync);
+if (args is ["--capture-unsecure"])
+{
+    await RelayIntegrationTests.TestUnsecureAsync();
+    return 0;
+}
 
+if (args is ["--capture-secure"])
+{
+    await relay.TestChunkedAsync("RSA");
+    return 0;
+}
+
+var tests = new List<(string Name, Func<Task> Run)>();
 foreach (string method in methods)
+{
+    tests.Add(($"{method} anahtar değişimi ve ACK", () => TestKeyExchangeAsync(method)));
+}
+
+tests.Add(("Hatalı kanıt reddi", () => TestKeyExchangeAsync("RSA", true)));
+tests.AddRange(relay.GetTests(methods));
+tests.Add(("NIST AES-128 ve .NET karşılaştırması", () =>
+{
+    ManualAesTests.Verify();
+    return Task.CompletedTask;
+}));
+
+int passed = 0;
+foreach (var (name, run) in tests)
 {
     try
     {
-        await TestKeyExchangeAsync(method);
-
-        Console.WriteLine($"[BAŞARILI] {method}");
+        await run();
+        Console.WriteLine($"[BAŞARILI] {name}");
         passed++;
     }
     catch (Exception ex)
     {
-        Console.WriteLine($"[BAŞARISIZ] {method}: {ex.Message}");
+        Console.WriteLine($"[BAŞARISIZ] {name}: {ex.Message}");
     }
 }
 
-Console.WriteLine("\n--- Hatalı Kanıt Testi ---");
+Console.WriteLine($"Test sonucu: {passed}/{tests.Count}");
+return passed == tests.Count ? 0 : 1;
 
-try
-{
-    await TestKeyExchangeAsync("RSA", true);
-
-    Console.WriteLine("[BAŞARILI] Hatalı kanıt reddedildi.");
-    passed++;
-}
-catch (Exception ex)
-{
-    Console.WriteLine($"[BAŞARISIZ] {ex.Message}");
-}
-
-Console.WriteLine("\n--- Güvenli Mesajlaşma Testleri ---");
-
-passed += await RelayIntegrationTests.RunAsync();
-
-Console.WriteLine($"\nTest sonucu: {passed}/8");
-
-Environment.ExitCode = passed == 8 ? 0 : 1;
-static async Task TestKeyExchangeAsync(
-    string method,
-    bool invalidProof = false)
+static async Task TestKeyExchangeAsync(string method, bool invalidProof = false)
 {
     using var client = new TcpClient();
+    byte[] key = await ConnectSecureAsync(client, method, false, default, invalidProof);
+    CryptographicOperations.ZeroMemory(key);
+}
 
-    using var timeout = new CancellationTokenSource(
-        TimeSpan.FromSeconds(15));
+static async Task<byte[]> ConnectSecureAsync(
+    TcpClient client, string method, bool supportsChunks, CancellationToken cancellationToken,
+    bool invalidProof = false)
+{
+    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    timeout.CancelAfter(TimeSpan.FromSeconds(15));
 
     CancellationToken token = timeout.Token;
 
@@ -61,14 +74,15 @@ static async Task TestKeyExchangeAsync(
 
     NetworkStream stream = client.GetStream();
 
-    await SendPacketAsync(stream, new TestPacket
+    await SendPacketAsync(stream, new KeyExchangePacket
     {
         Type = "key-exchange-init",
         Mode = "secure",
-        Method = method
+        Method = method,
+        SupportsPdfChunks = supportsChunks
     }, token);
 
-    TestPacket publicPacket =
+    KeyExchangePacket publicPacket =
         await ReadPacketAsync(stream, token);
 
     if (publicPacket.Type != "key-exchange-public" ||
@@ -189,7 +203,7 @@ static async Task TestKeyExchangeAsync(
             proof = Convert.ToBase64String(proofBytes);
         }
 
-        await SendPacketAsync(stream, new TestPacket
+        await SendPacketAsync(stream, new KeyExchangePacket
         {
             Type = "key-exchange-response",
             Mode = "secure",
@@ -198,7 +212,7 @@ static async Task TestKeyExchangeAsync(
             Proof = proof
         }, token);
 
-        TestPacket ack;
+        KeyExchangePacket ack;
 
         try
         {
@@ -206,7 +220,7 @@ static async Task TestKeyExchangeAsync(
         }
         catch (EndOfStreamException) when (invalidProof)
         {
-            return;
+            return [];
         }
 
         if (invalidProof)
@@ -218,7 +232,8 @@ static async Task TestKeyExchangeAsync(
         if (ack.Type != "key-exchange-ack" ||
             ack.Mode != "secure" ||
             ack.Method != method ||
-            ack.Content != "OK")
+            ack.Content != "OK" ||
+            ack.SupportsPdfChunks != supportsChunks)
         {
             throw new Exception("ACK paketi geçersiz.");
         }
@@ -235,6 +250,9 @@ static async Task TestKeyExchangeAsync(
             throw new Exception(
                 "Sunucu anahtar doğrulaması başarısız.");
         }
+        byte[] confirmedKey = aesKey;
+        aesKey = [];
+        return confirmedKey;
     }
     finally
     {
@@ -261,7 +279,7 @@ static string CreateProof(
 
 static async Task SendPacketAsync(
     NetworkStream stream,
-    TestPacket packet,
+    KeyExchangePacket packet,
     CancellationToken token)
 {
     byte[] data =
@@ -277,7 +295,7 @@ static async Task SendPacketAsync(
     await stream.WriteAsync(data, token);
 }
 
-static async Task<TestPacket> ReadPacketAsync(
+static async Task<KeyExchangePacket> ReadPacketAsync(
     NetworkStream stream,
     CancellationToken token)
 {
@@ -298,21 +316,6 @@ static async Task<TestPacket> ReadPacketAsync(
 
     await stream.ReadExactlyAsync(data, token);
 
-    return JsonSerializer.Deserialize<TestPacket>(data)
+    return JsonSerializer.Deserialize<KeyExchangePacket>(data)
            ?? throw new Exception("Paket okunamadı.");
-}
-
-public sealed class TestPacket
-{
-    public string Type { get; set; } = "";
-
-    public string Mode { get; set; } = "secure";
-
-    public string? Method { get; set; }
-
-    public string? Content { get; set; }
-
-    public string? Salt { get; set; }
-
-    public string? Proof { get; set; }
 }
