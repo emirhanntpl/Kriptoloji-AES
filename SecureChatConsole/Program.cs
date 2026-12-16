@@ -314,7 +314,8 @@ public sealed partial class SecureChatForm : Form
         {
             connected = false;
 
-            SetMessageControls(false);
+            contacts.Enabled = false;
+        SetMessageControls(false);
 
             connectButton.Enabled = false;
 
@@ -341,6 +342,7 @@ public sealed partial class SecureChatForm : Form
             connectButton.Text = "Bağlan";
             connectButton.Enabled = true;
 
+            contacts.Enabled = true;
             alias.Enabled = true;
             RefreshList();
             ipBox.Enabled = true;
@@ -386,6 +388,7 @@ public sealed partial class SecureChatForm : Form
         }
 
         string content = messageBox.Text;
+        if (!threads[current].Online) return;
         string? filePath = null;
 
         if (isFile)
@@ -416,6 +419,7 @@ public sealed partial class SecureChatForm : Form
             return;
         }
 
+        contacts.Enabled = false;
         SetMessageControls(false);
 
         activeSend = SendPayloadAsync(
@@ -476,6 +480,7 @@ public sealed partial class SecureChatForm : Form
                 };
             }
 
+            payload.RecipientId = current == "" ? null : current;
             SecureRelayPacket packet = await Task.Run(
                 () => aesService.Encrypt(
                     payload,
@@ -487,11 +492,11 @@ public sealed partial class SecureChatForm : Form
 
             if (filePath != null)
             {
-                Log($"Ben (Şifreli PDF): {payload.FileName}");
+                Append(current, "Ben", $"PDF  ·  {payload.FileName}", true);
             }
             else
             {
-                Log($"Ben (Şifreli Metin): {content}");
+                Append(current, "Ben", content, true);
                 messageBox.Clear();
             }
 
@@ -520,7 +525,8 @@ public sealed partial class SecureChatForm : Form
             }
 
             SetMessageControls(
-                connected && !token.IsCancellationRequested);
+                connected && threads[current].Online && !token.IsCancellationRequested);
+            contacts.Enabled = true;
         }
     }
 
