@@ -638,7 +638,7 @@ public class SecureChatServer
 
             if (payload.Type == "members" && !payload.Members!.ContainsKey(kvp.Key))
                 continue;
-            if (payload.RecipientId != null && payload.RecipientId != kvp.Key)
+            if (payload.Type != "members" && payload.RecipientId != null && payload.RecipientId != kvp.Key)
                 continue;
 
             if (recipient.Mode != "secure")
@@ -655,6 +655,9 @@ public class SecureChatServer
                 {
                     continue;
                 }
+
+                if (payload.Type == "members")
+                    payload.RecipientId = kvp.Key;
 
                 SecureRelayPacket encryptedPacket;
 
