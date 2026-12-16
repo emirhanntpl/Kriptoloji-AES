@@ -1,4 +1,4 @@
-﻿
+
 using System.Buffers.Binary;
 using System.Drawing;
 using System.Net.Sockets;
@@ -22,7 +22,7 @@ internal static class Program
     }
 }
 
-public sealed class SecureChatForm : Form
+public sealed partial class SecureChatForm : Form
 {
     private const int MaxPacketSize = 50 * 1024 * 1024;
     private const int MaxPdfSize = 20 * 1024 * 1024;
