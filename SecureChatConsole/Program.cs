@@ -106,7 +106,7 @@ public sealed partial class SecureChatForm : Form
 
         algorithmBox.SelectedIndex = 0;
 
-        CreateInterface();
+        CreateWorkspace();
 
         connectButton.Click += async (_, _) =>
         {
@@ -231,6 +231,14 @@ public sealed partial class SecureChatForm : Form
     // Sunucuya bağlanır ve güvenli oturum oluşturur.
     private async Task ConnectAsync()
     {
+        string name = alias.Text.Trim();
+        if (name.Length == 0 || name.Any(c => !char.IsLetterOrDigit(c) && !" ._-".Contains(c)))
+        {
+            MessageBox.Show(this, "Ad için harf, rakam, boşluk, nokta, tire veya alt çizgi kullan.");
+            return;
+        }
+        alias.Enabled = false;
+        detail.Text = "Bağlanılıyor…";
         string ip = ipBox.Text.Trim();
         int port = (int)portBox.Value;
 
@@ -274,7 +282,10 @@ public sealed partial class SecureChatForm : Form
                     stream, method, timeout.Token);
             }
 
+            var join = new RelayPayload { Type = "join", Mode = "secure", DisplayName = name };
+            await SendAsync(stream, aesService.Encrypt(join, aesKey, AesEncryptionService.ClientToServer), cancellation.Token);
             connected = true;
+            ResetThreads();
 
             connectButton.Text = "Bağlantıyı kes";
             connectButton.Enabled = true;
@@ -330,6 +341,8 @@ public sealed partial class SecureChatForm : Form
             connectButton.Text = "Bağlan";
             connectButton.Enabled = true;
 
+            alias.Enabled = true;
+            RefreshList();
             ipBox.Enabled = true;
             portBox.Enabled = true;
             algorithmBox.Enabled = true;
@@ -536,6 +549,11 @@ public sealed partial class SecureChatForm : Form
                     "Geçersiz haberleşme modu.");
             }
 
+            if (payload.Type == "members")
+            {
+                UpdateMembers(payload);
+                continue;
+            }
             if (payload.Type == "text")
             {
                 Log($"Karşı Taraf (Çözülen Metin): {payload.Content}");
