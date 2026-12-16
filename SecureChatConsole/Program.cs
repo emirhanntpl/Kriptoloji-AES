@@ -190,7 +190,8 @@ public sealed partial class SecureChatForm : Form
                     stream, method, timeout.Token);
             }
 
-            var join = new RelayPayload { Type = "join", Mode = "secure", DisplayName = name };
+            endpoint = await Task.Run(() => new Endpoint(), cancellation.Token);
+            var join = new RelayPayload { Type = "join", Content = endpoint.Bundle, Mode = "secure", DisplayName = name };
             await SendAsync(stream, aesService.Encrypt(join, aesKey, AesEncryptionService.ClientToServer), cancellation.Token);
             connected = true;
             ResetThreads();
@@ -233,6 +234,8 @@ public sealed partial class SecureChatForm : Form
             }
 
             activeSend = null;
+            endpoint?.Dispose();
+            endpoint = null;
 
             if (aesKey != null)
             {
@@ -346,7 +349,10 @@ public sealed partial class SecureChatForm : Form
 
         try
         {
-            RelayPayload payload;
+            var recipients = GetTargets().Select(id => (Id: id, peers[id].Bundle)).ToArray();
+            string method = algorithmBox.Text;
+            bool group = current == "";
+            string? filename = Path.GetFileName(filePath);
 
             if (filePath != null)
             {
@@ -366,37 +372,25 @@ public sealed partial class SecureChatForm : Form
                         "Geçersiz PDF dosyası.");
                 }
 
-                payload = new RelayPayload
-                {
-                    Type = "file",
-                    Mode = "secure",
-                    FileName = Path.GetFileName(filePath),
-                    Content = Convert.ToBase64String(fileBytes)
-                };
             }
-            else
+
+            byte[] bytes = fileBytes ?? Encoding.UTF8.GetBytes(content);
+            try
             {
-                payload = new RelayPayload
+                foreach (var recipient in recipients)
                 {
-                    Type = "text",
-                    Mode = "secure",
-                    Content = content
-                };
+                    var packet = await Task.Run(() =>
+                    {
+                        var wrapped = endpoint!.Seal(self, recipient.Id, recipient.Bundle, method, group, filename, bytes);
+                        return aesService.Encrypt(wrapped, key, AesEncryptionService.ClientToServer);
+                    }, token);
+                    await SendAsync(networkStream, packet, token);
+                }
             }
-
-            payload.RecipientId = current == "" ? null : current;
-            SecureRelayPacket packet = await Task.Run(
-                () => aesService.Encrypt(
-                    payload,
-                    key,
-                    AesEncryptionService.ClientToServer),
-                token);
-
-            await SendAsync(networkStream, packet, token);
-
+            finally { CryptographicOperations.ZeroMemory(bytes); }
             if (filePath != null)
             {
-                Append(current, "Ben", $"PDF  ·  {payload.FileName}", true);
+                Append(current, "Ben", $"PDF  ·  {filename}", true);
             }
             else
             {
@@ -463,6 +457,24 @@ public sealed partial class SecureChatForm : Form
                 UpdateMembers(payload);
                 continue;
             }
+            if (payload.Type != "sealed" || payload.SenderId is not string sender)
+                throw new InvalidDataException("Uçtan uca şifrelenmemiş veri reddedildi.");
+            if (!trusted.Contains(sender))
+            {
+                detail.Text = "Doğrulanmamış göndericinin iletisi reddedildi. Kodları karşılaştırın.";
+                continue;
+            }
+            var peer = peers[sender];
+            try
+            {
+                payload = await Task.Run(() => endpoint!.Open(self, peer.Bundle, payload), token);
+            }
+            catch (Exception ex) when (ex is CryptographicException or InvalidDataException or JsonException or ArgumentException)
+            {
+                detail.Text = "İleti doğrulanamadı veya tekrarlandı. İçerik reddedildi.";
+                continue;
+            }
+            payload.DisplayName = peer.Name;
             if (payload.Type == "text")
             {
                 ShowReceived(payload, payload.Content ?? "");
@@ -495,7 +507,7 @@ public sealed partial class SecureChatForm : Form
 
         try
         {
-            if (!bytes.AsSpan().StartsWith("%PDF-"u8))
+            if (bytes.Length > MaxPdfSize || !bytes.AsSpan().StartsWith("%PDF-"u8))
             {
                 throw new InvalidDataException(
                     "Geçersiz PDF verisi.");

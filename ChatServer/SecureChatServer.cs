@@ -38,6 +38,7 @@ public class SecureChatServer
 
         public SemaphoreSlim SendLock { get; } = new(1, 1);
 
+        public string? Bundle { get; set; }
         public string? Name { get; set; }
         public string? Mode { get; set; }
 
@@ -589,10 +590,26 @@ public class SecureChatServer
             if (connection.Name != null || name.Length is < 1 or > 24 ||
                 name.Any(c => !char.IsLetterOrDigit(c) && !" ._-".Contains(c)))
                 throw new InvalidDataException("Geçersiz kullanıcı adı.");
+            if (payload.Content is not { Length: > 0 and <= 8192 })
+                throw new InvalidDataException("Uçtan uca anahtar paketi gerekli.");
+            connection.Bundle = payload.Content;
             connection.Name = name;
             await PublishMembersAsync();
             return;
         }
+        if (payload.Type == "sealed")
+        {
+            if (connection.Name == null || payload.RecipientId == null ||
+                payload.Data == null || payload.Content is not { Length: > 0 and <= 8192 })
+                throw new InvalidDataException("Geçersiz zarf.");
+            await BroadcastSecureAsync(senderId, new RelayPayload
+            {
+                Type = "sealed", Mode = "secure", SenderId = senderId,
+                RecipientId = payload.RecipientId, Data = payload.Data, Content = payload.Content
+            });
+            return;
+        }
+        if (connection.Name != null) throw new InvalidDataException("Şifreli zarf gerekli.");
         if (payload.Type is not ("text" or "file"))
             throw new InvalidDataException("Geçersiz ileti türü.");
         payload.SenderId = senderId;
@@ -611,11 +628,13 @@ public class SecureChatServer
         await presenceLock.WaitAsync();
         try
         {
-            var members = connectedClients.Where(x => x.Value.Name != null)
+            var snapshot = connectedClients.Where(x => x.Value.Name != null).ToArray();
+            var members = snapshot
                 .ToDictionary(x => x.Key, x => x.Value.Name!);
             await BroadcastSecureAsync("", new RelayPayload
             {
-                Mode = "secure", Type = "members", Members = members
+                Mode = "secure", Type = "members", Members = members,
+                Bundles = snapshot.ToDictionary(x => x.Key, x => x.Value.Bundle!)
             });
         }
         finally { presenceLock.Release(); }
@@ -641,6 +660,8 @@ public class SecureChatServer
             if (payload.Type != "members" && payload.RecipientId != null && payload.RecipientId != kvp.Key)
                 continue;
 
+            if (payload.Type != "members" && (payload.Type == "sealed") != (recipient.Name != null))
+                continue;
             if (recipient.Mode != "secure")
             {
                 continue;

@@ -27,7 +27,9 @@ public sealed partial class SecureChatForm
         var header = new Panel { Dock = DockStyle.Top, Height = 82, Padding = new Padding(20, 8, 10, 10) };
         detail.Dock = DockStyle.Bottom;
         detail.Height = 26;
-        header.Controls.AddRange([heading, detail]);
+        Style(verifyButton, Jade);
+        verifyButton.Click += (_, _) => VerifyContact();
+        header.Controls.AddRange([heading, verifyButton, detail]);
         var composer = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 72, ColumnCount = 3, Padding = new Padding(12) };
         composer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
         composer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
