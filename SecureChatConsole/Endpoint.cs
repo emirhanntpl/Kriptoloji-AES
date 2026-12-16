@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text;
 using CryptoKeyExchange;
@@ -7,6 +7,7 @@ using ChatServer.Models;
 namespace SecureChatConsole;
 
 internal sealed record PublicKeys(byte[] Signing, byte[] Rsa, byte[] Dh, byte[] Ec, byte[] Kyber);
+internal sealed record SignedKeys(PublicKeys Keys, byte[] Identity, byte[] Signature);
 internal sealed record Header(string Protocol, string From, string To, bool Group, string Method,
     byte[] Material, byte[] Salt, byte[] Nonce);
 internal sealed record Envelope(Header Header, byte[] Tag, byte[] Signature);
@@ -19,11 +20,33 @@ internal sealed class Endpoint : IDisposable
     private readonly EcdhKeyExchange ec = new();
     private readonly KyberKeyExchange kyber = KyberKeyExchange.KeyGen();
     private readonly HashSet<string> seen = new();
-    public string Bundle => JsonSerializer.Serialize(new PublicKeys(signer.ExportSubjectPublicKeyInfo(),
-        rsa.ExportSubjectPublicKeyInfo(), dh.ExportPublicKey(), ec.ExportPublicKey(), kyber.ExportPublicKey()));
+    public IdentityProfile Profile { get; }
+    public string Bundle { get; }
 
-    public static string Fingerprint(string id, string name, string bundle) =>
-        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[] { id, name, bundle })))[..32];
+    public Endpoint(string name)
+    {
+        var keys = new PublicKeys(signer.ExportSubjectPublicKeyInfo(),
+            rsa.ExportSubjectPublicKeyInfo(), dh.ExportPublicKey(), ec.ExportPublicKey(), kyber.ExportPublicKey());
+        Profile = new IdentityProfile(name);
+        Bundle = JsonSerializer.Serialize(new SignedKeys(keys, Profile.PublicKey, Profile.Sign(SignedData(name, keys))));
+    }
+
+    private static byte[] SignedData(string name, PublicKeys keys) =>
+        JsonSerializer.SerializeToUtf8Bytes(new { Protocol = "KriptoChat/session/v2", Name = name, Keys = keys });
+
+    public static string VerifyIdentity(string name, string bundle)
+    {
+        var signed = JsonSerializer.Deserialize<SignedKeys>(bundle) ?? throw new InvalidDataException();
+        using var verifier = ECDsa.Create();
+        verifier.ImportSubjectPublicKeyInfo(signed.Identity, out int read);
+        if (read != signed.Identity.Length || verifier.ExportParameters(false).Curve.Oid.Value != ECCurve.NamedCurves.nistP256.Oid.Value ||
+            !verifier.VerifyData(SignedData(name, signed.Keys), signed.Signature, HashAlgorithmName.SHA256))
+            throw new CryptographicException("Oturum imzası geçersiz.");
+        return Convert.ToHexString(SHA256.HashData(signed.Identity));
+    }
+
+    public static string Fingerprint(string name, string key) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[] { "KriptoChat/contact/v2", name, key })))[..32];
 
     private static byte[] SignatureHash(byte[] context, byte[] tag, byte[] data)
     {
@@ -49,7 +72,7 @@ internal sealed class Endpoint : IDisposable
     public RelayPayload Seal(string from, string to, string bundle, string method, bool group,
         string? filename, byte[] data)
     {
-        var peer = JsonSerializer.Deserialize<PublicKeys>(bundle)!;
+        var peer = JsonSerializer.Deserialize<SignedKeys>(bundle)!.Keys;
         byte[] salt = RandomNumberGenerator.GetBytes(32);
         byte[] material = [];
         byte[] secret;
@@ -99,7 +122,7 @@ internal sealed class Endpoint : IDisposable
 
     public RelayPayload Open(string self, string bundle, RelayPayload packet)
     {
-        var peer = JsonSerializer.Deserialize<PublicKeys>(bundle)!;
+        var peer = JsonSerializer.Deserialize<SignedKeys>(bundle)!.Keys;
         var envelope = JsonSerializer.Deserialize<Envelope>(packet.Content!)!;
         var h = envelope.Header;
         if (h.Protocol != "KC/1" || h.To != self || packet.RecipientId != self || h.From != packet.SenderId ||
@@ -139,5 +162,5 @@ internal sealed class Endpoint : IDisposable
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
 
-    public void Dispose() { rsa.Dispose(); signer.Dispose(); ec.Dispose(); }
+    public void Dispose() { Profile.Dispose(); rsa.Dispose(); signer.Dispose(); ec.Dispose(); }
 }

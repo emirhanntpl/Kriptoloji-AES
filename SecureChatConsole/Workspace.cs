@@ -30,7 +30,13 @@ public sealed partial class SecureChatForm
         brand.Size = new Size(185, 36);
         Style(connectButton, Jade);
         connectButton.Width = 148;
-        alias.Text = $"Misafir{Random.Shared.Next(1000, 9999)}";
+        alias.Items.AddRange(IdentityProfile.Names().Order().ToArray());
+        if (alias.Items.Count == 1) alias.SelectedIndex = 0;
+        else
+        {
+            do { alias.Text = $"Misafir{Random.Shared.Next(100000, 1000000)}"; }
+            while (alias.Items.Contains(alias.Text));
+        }
         top.Controls.AddRange([brand, alias, ipBox, portBox, algorithmBox, connectButton]);
 
         var left = new Panel { Dock = DockStyle.Left, Width = 280, Padding = new Padding(12) };
@@ -76,7 +82,7 @@ public sealed partial class SecureChatForm
         ipBox.AccessibleName = "Sunucu adresi";
         portBox.AccessibleName = "Sunucu portu";
         algorithmBox.AccessibleName = "Anahtar değişim yöntemi";
-        alias.AccessibleName = "Görünen ad";
+        alias.AccessibleName = "Kayıtlı profil seç veya yeni ad yaz";
         messageBox.AccessibleName = "Mesaj";
         feed.SizeChanged += (_, _) =>
         {

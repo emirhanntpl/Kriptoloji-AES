@@ -14,7 +14,7 @@ public sealed partial class SecureChatForm
 
     private readonly Dictionary<string, ThreadView> threads = new() { [""] = new("Genel sohbet") };
     private string current = "";
-    private readonly TextBox alias = new() { MaxLength = 24, PlaceholderText = "Görünen ad", Width = 152 };
+    private readonly ComboBox alias = new() { MaxLength = 24, DropDownStyle = ComboBoxStyle.DropDown, Width = 152 };
     private readonly Label heading = Caption("Genel sohbet", 14, Ink);
     private readonly Label detail = Caption("Bağlantı bekleniyor", 9, Jade);
     private readonly FlowLayoutPanel contacts = new() { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = false, FlowDirection = FlowDirection.TopDown };

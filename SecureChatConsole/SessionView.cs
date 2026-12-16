@@ -15,6 +15,7 @@ public sealed partial class SecureChatForm
             if (!Guid.TryParseExact(id, "D", out _) || (peers.TryGetValue(id, out var old) && old != identity))
                 throw new InvalidDataException("Kişinin oturum bilgisi değişti.");
             peers[id] = identity;
+            if (endToEnd) CheckIdentity(id);
             if (id == packet.RecipientId) continue;
             threads.TryAdd(id, new ThreadView($"{name}  ·  {id[..6]}"));
             threads[id].Online = true;
@@ -34,6 +35,8 @@ public sealed partial class SecureChatForm
 
     private void ResetThreads()
     {
+        verifiedKeys.Clear();
+        changed.Clear();
         peers.Clear();
         trusted.Clear();
         self = "";
