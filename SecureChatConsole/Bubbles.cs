@@ -26,6 +26,19 @@ public sealed partial class SecureChatForm
             Line(item.Author, 9, Jade);
             Line(item.Body, 11, Ink);
             Line(item.Time + (item.Mine ? "   ·   Sunucuya gönderildi" : "   ·   HMAC doğrulandı"), 8, Color.DarkSlateGray);
+            if (item.Path != null)
+            {
+                var link = new LinkLabel { Text = "Klasörde göster", AutoSize = true, LinkColor = Jade };
+                link.LinkClicked += (_, _) =>
+                {
+                    try
+                    {
+                        System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + item.Path + "\"");
+                    }
+                    catch (Exception ex) { MessageBox.Show(this, ex.Message); }
+                };
+                card.Controls.Add(link);
+            }
             card.Margin = new Padding(item.Mine ? Math.Max(0, width - card.PreferredSize.Width) : 0, 4, 0, 6);
             feed.Controls.Add(card);
         }
