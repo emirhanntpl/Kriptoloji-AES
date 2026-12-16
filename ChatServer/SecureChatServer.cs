@@ -582,6 +582,18 @@ public class SecureChatServer
         Console.WriteLine(
             $"[ŞİFRE ÇÖZÜLDÜ] {senderId}");
 
+        if (payload.Type == "join")
+        {
+            string name = payload.DisplayName?.Trim() ?? "";
+            if (connection.Name != null || name.Length is < 1 or > 24 ||
+                name.Any(c => !char.IsLetterOrDigit(c) && !" ._-".Contains(c)))
+                throw new InvalidDataException("Geçersiz kullanıcı adı.");
+            connection.Name = name;
+            await PublishMembersAsync();
+            return;
+        }
+        if (payload.Type is not ("text" or "file"))
+            throw new InvalidDataException("Geçersiz ileti türü.");
         payload.SenderId = senderId;
         payload.DisplayName = connection.Name ?? "Misafir";
         payload.Members = null;
@@ -589,6 +601,23 @@ public class SecureChatServer
             payload, senderId);
 
         await BroadcastSecureAsync(senderId, payload);
+    }
+
+    private static readonly SemaphoreSlim presenceLock = new(1, 1);
+
+    private static async Task PublishMembersAsync()
+    {
+        await presenceLock.WaitAsync();
+        try
+        {
+            var members = connectedClients.Where(x => x.Value.Name != null)
+                .ToDictionary(x => x.Key, x => x.Value.Name!);
+            await BroadcastSecureAsync("", new RelayPayload
+            {
+                Mode = "secure", Type = "members", Members = members
+            });
+        }
+        finally { presenceLock.Release(); }
     }
 
     // Her güvenli alıcı için veriyi yeniden şifreler.
@@ -606,6 +635,8 @@ public class SecureChatServer
 
             ConnectionState recipient = kvp.Value;
 
+            if (payload.Type == "members" && !payload.Members!.ContainsKey(kvp.Key))
+                continue;
             if (payload.RecipientId != null && payload.RecipientId != kvp.Key)
                 continue;
 
