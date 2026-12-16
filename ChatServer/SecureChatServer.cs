@@ -38,6 +38,7 @@ public class SecureChatServer
 
         public SemaphoreSlim SendLock { get; } = new(1, 1);
 
+        public string? Bundle { get; set; }
         public string? Name { get; set; }
         public string? Mode { get; set; }
 
@@ -583,25 +584,41 @@ public class SecureChatServer
         Console.WriteLine(
             $"[ŞİFRE ÇÖZÜLDÜ] {senderId}");
 
-        if (payload.Type == "join")
+        if (payload.Type is "join" or "join-standard")
         {
             string name = payload.DisplayName?.Trim() ?? "";
             if (connection.Name != null || name.Length is < 1 or > 24 ||
                 name.Any(c => !char.IsLetterOrDigit(c) && !" ._-".Contains(c)))
                 throw new InvalidDataException("Geçersiz kullanıcı adı.");
+            if (payload.Type == "join" && payload.Content is not { Length: > 0 and <= 8192 })
+                throw new InvalidDataException("Uçtan uca anahtar paketi gerekli.");
+            connection.Bundle = payload.Type == "join" ? payload.Content : "";
             connection.Name = name;
             await PublishMembersAsync();
             return;
         }
+        if (payload.Type == "sealed")
+        {
+            if (string.IsNullOrEmpty(connection.Bundle) || payload.RecipientId == null ||
+                payload.Data == null || payload.Content is not { Length: > 0 and <= 8192 })
+                throw new InvalidDataException("Geçersiz zarf.");
+            await BroadcastSecureAsync(senderId, new RelayPayload
+            {
+                Type = "sealed", Mode = "secure", SenderId = senderId,
+                RecipientId = payload.RecipientId, Data = payload.Data, Content = payload.Content
+            });
+            return;
+        }
+        if (!string.IsNullOrEmpty(connection.Bundle)) throw new InvalidDataException("Şifreli zarf gerekli.");
         if (payload.Type is not ("text" or "file"))
             throw new InvalidDataException("Geçersiz ileti türü.");
         payload.SenderId = senderId;
-        payload.DisplayName = connection.Name ?? "Misafir";
+        payload.DisplayName = connection.Name;
         payload.Members = null;
         await relayService.ProcessPayloadAsync(
             payload, senderId);
 
-        await BroadcastSecureAsync(senderId, payload);
+        await BroadcastSecureAsync(senderId, payload, connection.Name != null);
     }
 
     private static readonly SemaphoreSlim presenceLock = new(1, 1);
@@ -611,12 +628,16 @@ public class SecureChatServer
         await presenceLock.WaitAsync();
         try
         {
-            var members = connectedClients.Where(x => x.Value.Name != null)
-                .ToDictionary(x => x.Key, x => x.Value.Name!);
-            await BroadcastSecureAsync("", new RelayPayload
+            foreach (var snapshot in connectedClients.Where(x => x.Value.Name != null)
+                         .GroupBy(x => x.Value.Bundle == ""))
             {
-                Mode = "secure", Type = "members", Members = members
-            });
+                var members = snapshot.ToDictionary(x => x.Key, x => x.Value.Name!);
+                await BroadcastSecureAsync("", new RelayPayload
+                {
+                    Mode = "secure", Type = "members", Members = members,
+                    Bundles = snapshot.ToDictionary(x => x.Key, x => x.Value.Bundle!)
+                });
+            }
         }
         finally { presenceLock.Release(); }
     }
@@ -625,7 +646,7 @@ public class SecureChatServer
 
     private static async Task BroadcastSecureAsync(
         string senderId,
-        RelayPayload payload)
+        RelayPayload payload, bool standard = false)
     {
         foreach (var kvp in connectedClients)
         {
@@ -641,6 +662,11 @@ public class SecureChatServer
             if (payload.Type != "members" && payload.RecipientId != null && payload.RecipientId != kvp.Key)
                 continue;
 
+            // Keep legacy, standard and end-to-end sessions isolated.
+            if (payload.Type != "members" &&
+                (payload.Type == "sealed" ? string.IsNullOrEmpty(recipient.Bundle) :
+                    (standard ? recipient.Bundle != "" : recipient.Bundle != null)))
+                continue;
             if (recipient.Mode != "secure")
             {
                 continue;

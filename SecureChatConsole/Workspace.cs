@@ -2,6 +2,22 @@ namespace SecureChatConsole;
 
 public sealed partial class SecureChatForm
 {
+    private readonly Button modeButton = new() { Dock = DockStyle.Bottom };
+
+    private void ShowMode()
+    {
+        modeButton.Text = endToEnd ? "Uçtan uca   ·   Mod değiştir" : "Standart   ·   Mod değiştir";
+        Style(modeButton, endToEnd ? Jade : Ink);
+        modeButton.Height = 48;
+    }
+
+    private void ChangeMode()
+    {
+        endToEnd = !endToEnd;
+        ShowMode();
+        ResetThreads();
+    }
+
     private void CreateWorkspace()
     {
         Font = new Font("Segoe UI", 10);
@@ -21,13 +37,29 @@ public sealed partial class SecureChatForm
         var title = Caption("Sohbetler", 16, Ink);
         title.Dock = DockStyle.Top;
         title.Height = 52;
-        left.Controls.AddRange([contacts, search, title]);
+        ShowMode();
+        left.Controls.AddRange([contacts, search, title, modeButton]);
+        modeButton.Click += (_, _) =>
+        {
+            string warning = endToEnd
+                ? "Standart modda sunucu mesajları okuyabilir ve PDF dosyalarını kaydeder."
+                : "Uçtan uca modda kişilerin kodlarını doğrulaman gerekecek.";
+            if (MessageBox.Show(this, warning + "\nSohbet geçmişi ve taslaklar temizlenecek. Devam edilsin mi?",
+                "Mod değiştir", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2)
+                != DialogResult.Yes) return;
+            if (lifetime == null) { ChangeMode(); return; }
+            switchPending = true;
+            modeButton.Enabled = connectButton.Enabled = false;
+            StopConnection();
+        };
         search.TextChanged += (_, _) => RefreshList();
 
         var header = new Panel { Dock = DockStyle.Top, Height = 82, Padding = new Padding(20, 8, 10, 10) };
         detail.Dock = DockStyle.Bottom;
         detail.Height = 26;
-        header.Controls.AddRange([heading, detail]);
+        Style(verifyButton, Jade);
+        verifyButton.Click += (_, _) => VerifyContact();
+        header.Controls.AddRange([heading, verifyButton, detail]);
         var composer = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 72, ColumnCount = 3, Padding = new Padding(12) };
         composer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
         composer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));

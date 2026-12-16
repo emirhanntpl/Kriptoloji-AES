@@ -4,9 +4,17 @@ public sealed partial class SecureChatForm
 {
     private void UpdateMembers(ChatServer.Models.RelayPayload packet)
     {
+        if (packet.RecipientId == null || (self != "" && self != packet.RecipientId) ||
+            packet.Bundles?[packet.RecipientId] != (endpoint?.Bundle ?? "") || packet.Members?[packet.RecipientId] != alias.Text.Trim())
+            throw new InvalidDataException("Oturum anahtarı eşleşmedi.");
+        self = packet.RecipientId;
         foreach (var pair in threads) pair.Value.Online = pair.Key == "";
         foreach (var (id, name) in packet.Members!)
         {
+            var identity = (name, packet.Bundles[id]);
+            if (!Guid.TryParseExact(id, "D", out _) || (peers.TryGetValue(id, out var old) && old != identity))
+                throw new InvalidDataException("Kişinin oturum bilgisi değişti.");
+            peers[id] = identity;
             if (id == packet.RecipientId) continue;
             threads.TryAdd(id, new ThreadView($"{name}  ·  {id[..6]}"));
             threads[id].Online = true;
@@ -26,6 +34,9 @@ public sealed partial class SecureChatForm
 
     private void ResetThreads()
     {
+        peers.Clear();
+        trusted.Clear();
+        self = "";
         threads.Clear();
         current = "";
         threads.Add("", new ThreadView("Genel sohbet"));
