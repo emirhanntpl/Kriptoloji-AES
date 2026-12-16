@@ -53,13 +53,6 @@ public sealed partial class SecureChatForm : Form
         Width = 110
     };
 
-    private readonly RichTextBox logBox = new()
-    {
-        Dock = DockStyle.Fill,
-        ReadOnly = true,
-        BackColor = Color.White
-    };
-
     private readonly TextBox messageBox = new()
     {
         Dock = DockStyle.Fill,
@@ -94,7 +87,7 @@ public sealed partial class SecureChatForm : Form
 
     public SecureChatForm()
     {
-        Text = "Kriptoloji Güvenli İstemci";
+        Text = "KriptoChat • Güvenli sohbet";
 
         Size = new Size(850, 600);
         MinimumSize = new Size(720, 450);
@@ -145,89 +138,6 @@ public sealed partial class SecureChatForm : Form
     }
 
     // Grafik arayüzü oluşturur.
-    private void CreateInterface()
-    {
-        var layout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 4,
-            Padding = new Padding(8)
-        };
-
-        layout.ColumnStyles.Add(
-            new ColumnStyle(SizeType.Percent, 100));
-
-        layout.RowStyles.Add(
-            new RowStyle(SizeType.Absolute, 50));
-
-        layout.RowStyles.Add(
-            new RowStyle(SizeType.Percent, 100));
-
-        layout.RowStyles.Add(
-            new RowStyle(SizeType.Absolute, 38));
-
-        layout.RowStyles.Add(
-            new RowStyle(SizeType.Absolute, 42));
-
-        var connectionPanel = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(0, 8, 0, 0)
-        };
-
-        connectionPanel.Controls.Add(
-            new Label
-            {
-                Text = "IP:",
-                AutoSize = true
-            });
-
-        connectionPanel.Controls.Add(ipBox);
-
-        connectionPanel.Controls.Add(
-            new Label
-            {
-                Text = "Port:",
-                AutoSize = true
-            });
-
-        connectionPanel.Controls.Add(portBox);
-
-        connectionPanel.Controls.Add(
-            new Label
-            {
-                Text = "Algoritma:",
-                AutoSize = true
-            });
-
-        connectionPanel.Controls.Add(algorithmBox);
-        connectionPanel.Controls.Add(connectButton);
-
-        var messagePanel = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1
-        };
-
-        messagePanel.ColumnStyles.Add(
-            new ColumnStyle(SizeType.Percent, 80));
-
-        messagePanel.ColumnStyles.Add(
-            new ColumnStyle(SizeType.Percent, 20));
-
-        messagePanel.Controls.Add(messageBox, 0, 0);
-        messagePanel.Controls.Add(sendButton, 1, 0);
-
-        layout.Controls.Add(connectionPanel, 0, 0);
-        layout.Controls.Add(logBox, 0, 1);
-        layout.Controls.Add(messagePanel, 0, 2);
-        layout.Controls.Add(pdfButton, 0, 3);
-
-        Controls.Add(layout);
-    }
-
     // Sunucuya bağlanır ve güvenli oturum oluşturur.
     private async Task ConnectAsync()
     {
@@ -263,7 +173,6 @@ public sealed partial class SecureChatForm : Form
 
         try
         {
-            Log($"Sunucuya bağlanılıyor: {ip}:{port}");
 
             using (var timeout =
                    CancellationTokenSource.CreateLinkedTokenSource(
@@ -276,7 +185,6 @@ public sealed partial class SecureChatForm : Form
 
                 stream = connection.GetStream();
 
-                Log("[BAĞLANTI] Sunucuya bağlanıldı.");
 
                 aesKey = await ExchangeKeyAsync(
                     stream, method, timeout.Token);
@@ -292,9 +200,6 @@ public sealed partial class SecureChatForm : Form
 
             SetMessageControls(true);
 
-            Log($"[BAŞARILI] {method} anahtar değişimi tamamlandı.");
-            Log("[ACK] Anahtar doğrulandı.");
-            Log("[AES] Güvenli oturum oluşturuldu.");
 
             await ReceiveAsync(
                 stream!,
@@ -308,14 +213,14 @@ public sealed partial class SecureChatForm : Form
         }
         catch (Exception ex)
         {
-            Log($"[HATA] {ex.Message}");
+            if (lifetime?.IsCancellationRequested != true) MessageBox.Show(this, ex.Message, "KriptoChat");
         }
         finally
         {
             connected = false;
 
             contacts.Enabled = false;
-        SetMessageControls(false);
+            SetMessageControls(false);
 
             connectButton.Enabled = false;
 
@@ -349,7 +254,6 @@ public sealed partial class SecureChatForm : Form
             portBox.Enabled = true;
             algorithmBox.Enabled = true;
 
-            Log("[BAĞLANTI] Oturum kapatıldı.");
 
             if (closing)
             {
@@ -500,7 +404,6 @@ public sealed partial class SecureChatForm : Form
                 messageBox.Clear();
             }
 
-            Log("[AES] Veri şifrelenerek sunucuya gönderildi.");
         }
         catch (OperationCanceledException)
             when (token.IsCancellationRequested)
@@ -508,7 +411,7 @@ public sealed partial class SecureChatForm : Form
         }
         catch (Exception ex)
         {
-            Log($"[GÖNDERİM HATASI] {ex.Message}");
+            if (lifetime?.IsCancellationRequested != true) MessageBox.Show(this, ex.Message, "KriptoChat");
 
             if (ex is IOException ||
                 ex is SocketException ||
@@ -883,16 +786,5 @@ public sealed partial class SecureChatForm : Form
         return JsonSerializer.Deserialize<T>(data)
                ?? throw new InvalidDataException(
                    "Paket okunamadı.");
-    }
-
-    // Mesajları grafik arayüzde görüntüler.
-    private void Log(string message)
-    {
-        logBox.AppendText(
-            $"[{DateTime.Now:HH:mm:ss}] {message}" +
-            Environment.NewLine);
-
-        logBox.SelectionStart = logBox.TextLength;
-        logBox.ScrollToCaret();
     }
 }
