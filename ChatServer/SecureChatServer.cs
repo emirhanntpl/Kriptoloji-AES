@@ -202,7 +202,8 @@ public class SecureChatServer
         }
         finally
         {
-            connectedClients.TryRemove(clientId, out _);
+            if (connectedClients.TryRemove(clientId, out var departed) && departed.Name != null)
+                await PublishMembersAsync();
 
             Console.WriteLine(
                 $"[AYRILMA] İstemci bağlantısı kapatıldı. ID: {clientId}");
