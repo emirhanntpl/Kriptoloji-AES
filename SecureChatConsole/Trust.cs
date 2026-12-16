@@ -76,6 +76,7 @@ public sealed partial class SecureChatForm
             return;
         }
         RefreshList();
+        RenderFeed();
     }
 
     private string[] GetTargets()

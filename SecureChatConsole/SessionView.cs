@@ -20,6 +20,7 @@ public sealed partial class SecureChatForm
             threads.TryAdd(id, new ThreadView($"{name}  ·  {id[..6]}"));
             threads[id].Online = true;
         }
+        if (threads[current].History.Count == 0) RenderFeed();
         RefreshList();
     }
 
@@ -29,7 +30,12 @@ public sealed partial class SecureChatForm
             threads[id] = chat = new ThreadView(author);
         chat.History.Enqueue(new Entry(author, body, mine, DateTime.Now.ToString("HH:mm"), path));
         if (chat.History.Count > 100) chat.History.Dequeue();
-        if (id == current) RenderFeed();
+        chat.Activity = Environment.TickCount64;
+        if (id == current)
+        {
+            RenderFeed();
+            RefreshList();
+        }
         else { chat.Unread++; RefreshList(); }
     }
 
