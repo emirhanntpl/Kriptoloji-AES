@@ -41,7 +41,15 @@ public sealed partial class SecureChatForm
         var main = new Panel { Dock = DockStyle.Fill };
         main.Controls.AddRange([feed, header, composer]);
         Controls.AddRange([main, left, top]);
-        ResizeEnd += (_, _) => RenderFeed();
+        ipBox.AccessibleName = "Sunucu adresi";
+        portBox.AccessibleName = "Sunucu portu";
+        algorithmBox.AccessibleName = "Anahtar değişim yöntemi";
+        alias.AccessibleName = "Görünen ad";
+        messageBox.AccessibleName = "Mesaj";
+        feed.SizeChanged += (_, _) =>
+        {
+            if (Visible && WindowState != FormWindowState.Minimized) RenderFeed();
+        };
         Shown += (_, _) => ResetThreads();
     }
 }
