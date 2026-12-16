@@ -1,4 +1,4 @@
-﻿
+
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
@@ -38,6 +38,7 @@ public class SecureChatServer
 
         public SemaphoreSlim SendLock { get; } = new(1, 1);
 
+        public string? Name { get; set; }
         public string? Mode { get; set; }
 
         public ConnectionState(ClientSession session)
@@ -581,6 +582,9 @@ public class SecureChatServer
         Console.WriteLine(
             $"[ŞİFRE ÇÖZÜLDÜ] {senderId}");
 
+        payload.SenderId = senderId;
+        payload.DisplayName = connection.Name ?? "Misafir";
+        payload.Members = null;
         await relayService.ProcessPayloadAsync(
             payload, senderId);
 
@@ -601,6 +605,9 @@ public class SecureChatServer
             }
 
             ConnectionState recipient = kvp.Value;
+
+            if (payload.RecipientId != null && payload.RecipientId != kvp.Key)
+                continue;
 
             if (recipient.Mode != "secure")
             {
