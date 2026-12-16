@@ -15,10 +15,10 @@ namespace SecureChatConsole;
 internal static class Program
 {
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        Application.Run(new SecureChatForm());
+        Application.Run(new SecureChatForm(!args.Contains("--standard")));
     }
 }
 
@@ -85,7 +85,10 @@ public sealed partial class SecureChatForm : Form
     private bool connected;
     private bool closing;
 
-    public SecureChatForm()
+    private bool endToEnd;
+    private bool switchPending;
+
+    public SecureChatForm(bool secure = true)
     {
         Text = "KriptoChat • Güvenli sohbet";
 
@@ -99,6 +102,7 @@ public sealed partial class SecureChatForm : Form
 
         algorithmBox.SelectedIndex = 0;
 
+        endToEnd = secure;
         CreateWorkspace();
 
         connectButton.Click += async (_, _) =>
@@ -147,6 +151,7 @@ public sealed partial class SecureChatForm : Form
             MessageBox.Show(this, "Ad için harf, rakam, boşluk, nokta, tire veya alt çizgi kullan.");
             return;
         }
+        modeButton.Enabled = false;
         alias.Enabled = false;
         detail.Text = "Bağlanılıyor…";
         string ip = ipBox.Text.Trim();
@@ -190,10 +195,11 @@ public sealed partial class SecureChatForm : Form
                     stream, method, timeout.Token);
             }
 
-            endpoint = await Task.Run(() => new Endpoint(), cancellation.Token);
-            var join = new RelayPayload { Type = "join", Content = endpoint.Bundle, Mode = "secure", DisplayName = name };
+            if (endToEnd) endpoint = await Task.Run(() => new Endpoint(), cancellation.Token);
+            var join = new RelayPayload { Type = endToEnd ? "join" : "join-standard", Content = endpoint?.Bundle, Mode = "secure", DisplayName = name };
             await SendAsync(stream, aesService.Encrypt(join, aesKey, AesEncryptionService.ClientToServer), cancellation.Token);
             connected = true;
+            modeButton.Enabled = true;
             ResetThreads();
 
             connectButton.Text = "Bağlantıyı kes";
@@ -251,6 +257,7 @@ public sealed partial class SecureChatForm : Form
             connectButton.Enabled = true;
 
             contacts.Enabled = true;
+            modeButton.Enabled = true;
             alias.Enabled = true;
             RefreshList();
             ipBox.Enabled = true;
@@ -261,6 +268,12 @@ public sealed partial class SecureChatForm : Form
             if (closing)
             {
                 Close();
+            }
+            else if (switchPending)
+            {
+                switchPending = false;
+                ChangeMode();
+                BeginInvoke(new Action(() => connectButton.PerformClick()));
             }
         }
     }
@@ -349,7 +362,8 @@ public sealed partial class SecureChatForm : Form
 
         try
         {
-            var recipients = GetTargets().Select(id => (Id: id, peers[id].Bundle)).ToArray();
+            var recipients = endToEnd ? GetTargets() : new[] { current };
+            var targets = recipients.Select(id => (Id: id, Bundle: endToEnd ? peers[id].Bundle : "")).ToArray();
             string method = algorithmBox.Text;
             bool group = current == "";
             string? filename = Path.GetFileName(filePath);
@@ -377,11 +391,18 @@ public sealed partial class SecureChatForm : Form
             byte[] bytes = fileBytes ?? Encoding.UTF8.GetBytes(content);
             try
             {
-                foreach (var recipient in recipients)
+                foreach (var recipient in targets)
                 {
                     var packet = await Task.Run(() =>
                     {
-                        var wrapped = endpoint!.Seal(self, recipient.Id, recipient.Bundle, method, group, filename, bytes);
+                        var wrapped = endToEnd
+                            ? endpoint!.Seal(self, recipient.Id, recipient.Bundle, method, group, filename, bytes)
+                            : new RelayPayload
+                            {
+                                Type = filename == null ? "text" : "file", Mode = "secure",
+                                RecipientId = group ? null : recipient.Id, FileName = filename,
+                                Content = filename == null ? content : Convert.ToBase64String(bytes)
+                            };
                         return aesService.Encrypt(wrapped, key, AesEncryptionService.ClientToServer);
                     }, token);
                     await SendAsync(networkStream, packet, token);
@@ -457,24 +478,27 @@ public sealed partial class SecureChatForm : Form
                 UpdateMembers(payload);
                 continue;
             }
-            if (payload.Type != "sealed" || payload.SenderId is not string sender)
-                throw new InvalidDataException("Uçtan uca şifrelenmemiş veri reddedildi.");
-            if (!trusted.Contains(sender))
+            if (endToEnd)
             {
-                detail.Text = "Doğrulanmamış göndericinin iletisi reddedildi. Kodları karşılaştırın.";
-                continue;
+                if (payload.Type != "sealed" || payload.SenderId is not string sender)
+                    throw new InvalidDataException("Uçtan uca şifrelenmemiş veri reddedildi.");
+                if (!trusted.Contains(sender))
+                {
+                    detail.Text = "Doğrulanmamış göndericinin iletisi reddedildi. Kodları karşılaştırın.";
+                    continue;
+                }
+                var peer = peers[sender];
+                try
+                {
+                    payload = await Task.Run(() => endpoint!.Open(self, peer.Bundle, payload), token);
+                }
+                catch (Exception ex) when (ex is CryptographicException or InvalidDataException or JsonException or ArgumentException)
+                {
+                    detail.Text = "İleti doğrulanamadı veya tekrarlandı. İçerik reddedildi.";
+                    continue;
+                }
+                payload.DisplayName = peer.Name;
             }
-            var peer = peers[sender];
-            try
-            {
-                payload = await Task.Run(() => endpoint!.Open(self, peer.Bundle, payload), token);
-            }
-            catch (Exception ex) when (ex is CryptographicException or InvalidDataException or JsonException or ArgumentException)
-            {
-                detail.Text = "İleti doğrulanamadı veya tekrarlandı. İçerik reddedildi.";
-                continue;
-            }
-            payload.DisplayName = peer.Name;
             if (payload.Type == "text")
             {
                 ShowReceived(payload, payload.Content ?? "");

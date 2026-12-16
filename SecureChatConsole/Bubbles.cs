@@ -25,7 +25,7 @@ public sealed partial class SecureChatForm
             }
             Line(item.Author, 9, Jade);
             Line(item.Body, 11, Ink);
-            Line(item.Time + (item.Mine ? "   ·   Sunucuya gönderildi" : "   ·   İmza + HMAC doğrulandı"), 8, Color.DarkSlateGray);
+            Line(item.Time + (item.Mine ? "   ·   Sunucuya gönderildi" : endToEnd ? "   ·   İmza + HMAC doğrulandı" : "   ·   HMAC doğrulandı"), 8, Color.DarkSlateGray);
             if (item.Path != null)
             {
                 var link = new LinkLabel { Text = "Klasörde göster", AutoSize = true, LinkColor = Jade };

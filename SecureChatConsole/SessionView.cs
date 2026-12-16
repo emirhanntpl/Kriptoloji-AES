@@ -5,7 +5,7 @@ public sealed partial class SecureChatForm
     private void UpdateMembers(ChatServer.Models.RelayPayload packet)
     {
         if (packet.RecipientId == null || (self != "" && self != packet.RecipientId) ||
-            packet.Bundles?[packet.RecipientId] != endpoint!.Bundle || packet.Members?[packet.RecipientId] != alias.Text.Trim())
+            packet.Bundles?[packet.RecipientId] != (endpoint?.Bundle ?? "") || packet.Members?[packet.RecipientId] != alias.Text.Trim())
             throw new InvalidDataException("Oturum anahtarı eşleşmedi.");
         self = packet.RecipientId;
         foreach (var pair in threads) pair.Value.Online = pair.Key == "";

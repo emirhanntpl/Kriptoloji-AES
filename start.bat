@@ -1,17 +1,12 @@
-
 @echo off
 cd /d "%~dp0"
 
-echo Eski uygulamalar kapatiliyor...
-
-taskkill /IM ChatServer.exe /F >nul 2>&1
-taskkill /IM ChatClient.exe /F >nul 2>&1
-
-timeout /t 2 /nobreak >nul
+tasklist /FI "IMAGENAME eq ChatServer.exe" | find /I "ChatServer.exe" >nul
+if not errorlevel 1 if exist "SecureChatConsole\bin\Debug\net10.0-windows\SecureChatConsole.exe" goto clients
 
 echo Proje derleniyor...
 
-dotnet build cryptology.sln
+dotnet build SecureChatConsole\SecureChatConsole.csproj
 
 if errorlevel 1 (
     echo Derleme basarisiz.
@@ -21,14 +16,15 @@ if errorlevel 1 (
 
 echo Sunucu baslatiliyor...
 
-start "ChatServer" cmd /k dotnet run --no-build --project ChatServer/ChatServer.csproj
+start "ChatServer" "ChatServer\bin\Debug\net10.0\ChatServer.exe"
 
 timeout /t 3 /nobreak >nul
 
-echo Istemciler baslatiliyor...
+:clients
+echo standard istemci arayuzleri baslatiliyor...
 
-start "Client 1" dotnet run --no-build --project ChatClient/ChatClient.csproj
+start "standard Istemci 1" "SecureChatConsole\bin\Debug\net10.0-windows\SecureChatConsole.exe" --standard
 
-start "Client 2" dotnet run --no-build --project ChatClient/ChatClient.csproj
+start "standard Istemci 2" "SecureChatConsole\bin\Debug\net10.0-windows\SecureChatConsole.exe" --standard
 
 exit /b
