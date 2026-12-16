@@ -195,9 +195,10 @@ public sealed partial class SecureChatForm : Form
                     stream, method, timeout.Token);
             }
 
-            if (endToEnd) endpoint = await Task.Run(() => new Endpoint(), cancellation.Token);
+            if (endToEnd) endpoint = await Task.Run(() => new Endpoint(name), cancellation.Token);
             var join = new RelayPayload { Type = endToEnd ? "join" : "join-standard", Content = endpoint?.Bundle, Mode = "secure", DisplayName = name };
             await SendAsync(stream, aesService.Encrypt(join, aesKey, AesEncryptionService.ClientToServer), cancellation.Token);
+            if (endToEnd && !alias.Items.Contains(name)) alias.Items.Add(name);
             connected = true;
             modeButton.Enabled = true;
             ResetThreads();

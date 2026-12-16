@@ -9,10 +9,16 @@ public sealed partial class SecureChatForm
         foreach (var (id, chat) in threads)
         {
             if (!chat.Title.Contains(search.Text, StringComparison.CurrentCultureIgnoreCase)) continue;
+            string status = id == "" ? "Aynı moddaki kullanıcılar" :
+                !chat.Online ? "Çevrimdışı" :
+                !endToEnd ? "●  Çevrimiçi" :
+                !verifiedKeys.ContainsKey(id) ? "İmza geçersiz" :
+                changed.Contains(id) ? "⚠ Kimlik değişti" :
+                trusted.Contains(id) ? "✓  Doğrulandı" : "●  Kod bekleniyor";
             var row = new Button
             {
                 Text = chat.Title + (chat.Unread > 0 ? $"   ({chat.Unread})" : "") + Environment.NewLine +
-                    (id == "" ? "Aynı moddaki kullanıcılar" : chat.Online ? !endToEnd ? "●  Çevrimiçi" : trusted.Contains(id) ? "✓  Doğrulandı" : "●  Kod bekleniyor" : "Çevrimdışı"),
+                    status,
                 TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(9, 0, 0, 0),
                 Width = Math.Max(200, contacts.Width - 25), UseMnemonic = false, AutoEllipsis = true
             };
@@ -34,9 +40,10 @@ public sealed partial class SecureChatForm
         contacts.ResumeLayout();
         heading.Text = threads[current].Title;
         verifyButton.Visible = endToEnd;
-        verifyButton.Enabled = connected && current != "" && threads[current].Online;
+        verifyButton.Enabled = connected && verifiedKeys.ContainsKey(current) && current != "" && threads[current].Online;
         verifyButton.Text = trusted.Contains(current) ? "✓ Doğrulandı" : "Kodu doğrula";
         detail.Text = !connected ? "Bağlantı bekleniyor" : !threads[current].Online ? "Oturum kapandı" :
+            changed.Contains(current) ? "Kimlik değişti. Yeniden doğrulama gerekli." :
             !endToEnd ? $"{algorithmBox.Text} · AES + HMAC · Sunucu içeriği okuyabilir" :
             $"{algorithmBox.Text}   /   AES-GCM   ·   Uçtan uca   ·   HMAC (bağlantı)";
         SetMessageControls(connected && threads[current].Online && activeSend is not { IsCompleted: false });
