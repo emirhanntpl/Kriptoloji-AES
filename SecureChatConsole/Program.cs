@@ -562,7 +562,7 @@ public sealed partial class SecureChatForm : Form
             }
             if (payload.Type == "text")
             {
-                Log($"Karşı Taraf (Çözülen Metin): {payload.Content}");
+                ShowReceived(payload, payload.Content ?? "");
             }
             else if (payload.Type == "file")
             {
@@ -574,6 +574,12 @@ public sealed partial class SecureChatForm : Form
                     "Desteklenmeyen paket türü.");
             }
         }
+    }
+
+    private void ShowReceived(RelayPayload payload, string body, string? path = null)
+    {
+        string id = payload.SenderId ?? throw new InvalidDataException("Gönderen eksik.");
+        Append(payload.RecipientId == null ? "" : id, $"{payload.DisplayName}  ·  {id[..6]}", body, false, path);
     }
 
     // Gelen PDF dosyasını istemcide kaydeder.
@@ -604,8 +610,8 @@ public sealed partial class SecureChatForm : Form
 
             await File.WriteAllBytesAsync(path, bytes, token);
 
-            Log($"[PDF ALINDI] {payload.FileName}");
-            Log($"[KAYDEDİLDİ] {path}");
+            ShowReceived(payload, $"PDF  ·  {payload.FileName}", path);
+
         }
         finally
         {
