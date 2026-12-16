@@ -7,6 +7,7 @@ public sealed partial class SecureChatForm
     {
         public string Title = title;
         public bool Online = true;
+        public long Activity;
         public int Unread;
         public string Draft = "";
         public readonly Queue<Entry> History = new();

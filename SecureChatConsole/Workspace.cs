@@ -8,7 +8,9 @@ public sealed partial class SecureChatForm
     {
         modeButton.Text = endToEnd ? "Uçtan uca   ·   Mod değiştir" : "Standart   ·   Mod değiştir";
         Style(modeButton, endToEnd ? Jade : Ink);
-        modeButton.Height = 48;
+        modeButton.Height = 38;
+        modeButton.BackColor = Paper;
+        modeButton.ForeColor = endToEnd ? Jade : Ink;
     }
 
     private void ChangeMode()
@@ -22,14 +24,62 @@ public sealed partial class SecureChatForm
     {
         Font = new Font("Segoe UI", 10);
         BackColor = Color.White;
-        MinimumSize = new Size(980, 620);
-        Size = new Size(1140, 760);
-        var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 72, BackColor = Ink, Padding = new Padding(15, 16, 0, 0), WrapContents = false, AutoScroll = true };
-        var brand = Caption("◈   KriptoChat", 15, Color.White);
-        brand.Dock = DockStyle.None;
-        brand.Size = new Size(185, 36);
+        MinimumSize = new Size(970, 670);
+        Size = new Size(1180, 790);
+        var left = new Panel { Dock = DockStyle.Left, Width = 350, Padding = new Padding(14, 8, 14, 14) };
+        var title = Caption("Sohbetler", 19, Ink);
+        title.Dock = DockStyle.Top;
+        title.Height = 60;
+        var brand = Caption("KriptoChat", 11, Jade);
+        brand.Dock = DockStyle.Right;
+        brand.Width = 100;
+        brand.TextAlign = ContentAlignment.MiddleRight;
+        title.Controls.Add(brand);
+
+        var finder = new Panel { Dock = DockStyle.Top, Height = 40, BackColor = Paper, Padding = new Padding(38, 10, 12, 0) };
+        Round(finder, 20);
+        finder.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Muted, 1.6f);
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            e.Graphics.DrawEllipse(pen, 14, 12, 12, 12);
+            e.Graphics.DrawLine(pen, 24, 22, 29, 27);
+        };
+        search.BorderStyle = BorderStyle.None;
+        search.BackColor = Paper;
+        finder.Controls.Add(search);
+        contacts.Padding = new Padding(0, 10, 0, 0);
+
+        var account = new Panel { Dock = DockStyle.Bottom, Height = 218 };
+        var settings = new Panel { Dock = DockStyle.Top, Height = 128 };
+        var profile = Caption("Bağlantı", 11, Ink);
+        profile.Dock = DockStyle.Top;
+        profile.Height = 38;
+        alias.SetBounds(0, 10, 188, 30);
+        algorithmBox.SetBounds(198, 10, 124, 30);
+        ipBox.SetBounds(0, 48, 188, 30);
+        portBox.SetBounds(198, 48, 124, 30);
+        settings.Controls.AddRange([alias, algorithmBox, ipBox, portBox]);
         Style(connectButton, Jade);
-        connectButton.Width = 148;
+        connectButton.SetBounds(0, 84, 322, 38);
+        Round(connectButton, 18);
+        settings.Controls.Add(connectButton);
+        void AccountState()
+        {
+            account.Height = connected ? 134 : 218;
+            settings.Height = connected ? 48 : 128;
+            alias.Visible = algorithmBox.Visible = ipBox.Visible = portBox.Visible = !connected;
+            connectButton.Top = connected ? 3 : 84;
+            connectButton.BackColor = connected ? Paper : Jade;
+            connectButton.ForeColor = connected ? Ink : Color.White;
+            profile.Text = connected ? "●  " + alias.Text : "Bağlantı";
+            profile.ForeColor = connected ? Jade : Ink;
+        }
+        connectButton.TextChanged += (_, _) => AccountState();
+        account.Controls.AddRange([settings, profile, modeButton]);
+        Round(modeButton, 18);
+        ShowMode();
+        left.Controls.AddRange([contacts, finder, title, account]);
         alias.Items.AddRange(IdentityProfile.Names().Order().ToArray());
         if (alias.Items.Count == 1) alias.SelectedIndex = 0;
         else
@@ -37,14 +87,6 @@ public sealed partial class SecureChatForm
             do { alias.Text = $"Misafir{Random.Shared.Next(100000, 1000000)}"; }
             while (alias.Items.Contains(alias.Text));
         }
-        top.Controls.AddRange([brand, alias, ipBox, portBox, algorithmBox, connectButton]);
-
-        var left = new Panel { Dock = DockStyle.Left, Width = 280, Padding = new Padding(12) };
-        var title = Caption("Sohbetler", 16, Ink);
-        title.Dock = DockStyle.Top;
-        title.Height = 52;
-        ShowMode();
-        left.Controls.AddRange([contacts, search, title, modeButton]);
         modeButton.Click += (_, _) =>
         {
             string warning = endToEnd
@@ -60,25 +102,47 @@ public sealed partial class SecureChatForm
         };
         search.TextChanged += (_, _) => RefreshList();
 
-        var header = new Panel { Dock = DockStyle.Top, Height = 82, Padding = new Padding(20, 8, 10, 10) };
+        var header = new Panel { Dock = DockStyle.Top, Height = 76, Padding = new Padding(80, 9, 18, 10) };
+        header.Paint += (_, e) => Avatar(e.Graphics, new Rectangle(19, 15, 46, 46), current, threads[current].Title);
+        heading.TextChanged += (_, _) => header.Invalidate();
         detail.Dock = DockStyle.Bottom;
-        detail.Height = 26;
+        detail.Height = 24;
         Style(verifyButton, Jade);
+        var action = new Panel { Dock = DockStyle.Right, Width = 155, Padding = new Padding(5, 8, 0, 0) };
+        verifyButton.Dock = DockStyle.Fill;
+        Round(verifyButton, 15);
         verifyButton.Click += (_, _) => VerifyContact();
-        header.Controls.AddRange([heading, verifyButton, detail]);
-        var composer = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 72, ColumnCount = 3, Padding = new Padding(12) };
-        composer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
+        action.Controls.Add(verifyButton);
+        header.Controls.AddRange([heading, action, detail]);
+        var composer = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 78, ColumnCount = 3, Padding = new Padding(13, 12, 13, 12), BackColor = Paper };
+        composer.RowCount = 1;
+        composer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        composer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90));
         composer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        composer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 115));
-        pdfButton.Text = "+  PDF";
-        Style(pdfButton, Ink);
-        Style(sendButton, Jade);
-        messageBox.PlaceholderText = "Mesaj yaz…";
-        messageBox.Margin = new Padding(10, 10, 10, 0);
-        composer.Controls.AddRange([pdfButton, messageBox, sendButton]);
-        var main = new Panel { Dock = DockStyle.Fill };
+        composer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 54));
+        pdfButton.Text = "＋ PDF";
+        Style(pdfButton, Color.White);
+        pdfButton.ForeColor = Ink;
+        Round(pdfButton, 24);
+        Style(sendButton, Green);
+        sendButton.Font = new Font("Segoe MDL2 Assets", 16);
+        sendButton.Text = "\uE724";
+        sendButton.AccessibleName = "Gönder";
+        Round(sendButton, 24);
+        var field = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, Padding = new Padding(18, 12, 18, 0) };
+        Round(field, 24);
+        messageBox.Font = new Font("Segoe UI", 11);
+        messageBox.BorderStyle = BorderStyle.None;
+        messageBox.BackColor = Color.White;
+        messageBox.PlaceholderText = "Bir mesaj yazın";
+        field.Controls.Add(messageBox);
+        composer.Controls.AddRange([pdfButton, field, sendButton]);
+        var main = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1, 0, 0, 0), BackColor = Color.Gainsboro };
+        header.BackColor = Color.White;
+        feed.BackgroundImage = Wallpaper();
+        Disposed += (_, _) => feed.BackgroundImage?.Dispose();
         main.Controls.AddRange([feed, header, composer]);
-        Controls.AddRange([main, left, top]);
+        Controls.AddRange([main, left]);
         ipBox.AccessibleName = "Sunucu adresi";
         portBox.AccessibleName = "Sunucu portu";
         algorithmBox.AccessibleName = "Anahtar değişim yöntemi";

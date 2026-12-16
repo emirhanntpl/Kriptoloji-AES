@@ -18,12 +18,15 @@ public sealed partial class SecureChatForm
             void Line(string value, float size, Color color)
             {
                 var label = Caption(value, size, color);
+                if (size == 11) label.Font = messageBox.Font;
+                if (size == 8) label.Anchor = AnchorStyles.Right;
                 label.Dock = DockStyle.None;
                 label.AutoSize = true;
                 label.MaximumSize = new Size(width * 3 / 4 - 32, 0);
                 card.Controls.Add(label);
             }
-            Line(item.Author, 9, Jade);
+            if (!item.Mine && current == "") Line(item.Author, 9, Jade);
+            Round(card, 12);
             Line(item.Body, 11, Ink);
             Line(item.Time + (item.Mine ? "   ·   Sunucuya gönderildi" : endToEnd ? "   ·   İmza + HMAC doğrulandı" : "   ·   HMAC doğrulandı"), 8, Color.DarkSlateGray);
             if (item.Path != null)
@@ -44,9 +47,18 @@ public sealed partial class SecureChatForm
         }
         if (feed.Controls.Count == 0)
         {
-            var hint = Caption(connected ? "Henüz mesaj yok. İlk mesajı sen gönder." : "Adını yaz, anahtar değişim yöntemini seç ve bağlan.", 10, Ink);
+            bool alone = current == "" && !threads.Any(pair => pair.Key != "" && pair.Value.Online);
+            string text = !connected ? "Sohbete başlamak için soldan profilini seç ve bağlan." :
+                alone ? "Diğer kullanıcılar bağlandığında burada sohbet edebilirsin." :
+                endToEnd && current != "" && !trusted.Contains(current) ? "Mesajlaşmak için önce kimlik kodunu doğrula." :
+                "Henüz mesaj yok. İlk mesajı sen gönder.";
+            var hint = Caption(text, 10, Ink);
+            hint.Padding = new Padding(14, 0, 14, 0);
+            hint.BackColor = Color.FromArgb(255, 249, 218);
+            Round(hint, 14);
             hint.Dock = DockStyle.None;
-            hint.Size = new Size(width, 55);
+            hint.Size = new Size(Math.Min(width, 465), 56);
+            hint.Margin = new Padding((width - hint.Width) / 2, 16, 0, 0);
             hint.TextAlign = ContentAlignment.MiddleCenter;
             feed.Controls.Add(hint);
         }
