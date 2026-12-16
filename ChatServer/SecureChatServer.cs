@@ -1,4 +1,4 @@
-﻿
+
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
@@ -38,6 +38,7 @@ public class SecureChatServer
 
         public SemaphoreSlim SendLock { get; } = new(1, 1);
 
+        public string? Name { get; set; }
         public string? Mode { get; set; }
 
         public ConnectionState(ClientSession session)
@@ -201,7 +202,8 @@ public class SecureChatServer
         }
         finally
         {
-            connectedClients.TryRemove(clientId, out _);
+            if (connectedClients.TryRemove(clientId, out var departed) && departed.Name != null)
+                await PublishMembersAsync();
 
             Console.WriteLine(
                 $"[AYRILMA] İstemci bağlantısı kapatıldı. ID: {clientId}");
@@ -581,10 +583,42 @@ public class SecureChatServer
         Console.WriteLine(
             $"[ŞİFRE ÇÖZÜLDÜ] {senderId}");
 
+        if (payload.Type == "join")
+        {
+            string name = payload.DisplayName?.Trim() ?? "";
+            if (connection.Name != null || name.Length is < 1 or > 24 ||
+                name.Any(c => !char.IsLetterOrDigit(c) && !" ._-".Contains(c)))
+                throw new InvalidDataException("Geçersiz kullanıcı adı.");
+            connection.Name = name;
+            await PublishMembersAsync();
+            return;
+        }
+        if (payload.Type is not ("text" or "file"))
+            throw new InvalidDataException("Geçersiz ileti türü.");
+        payload.SenderId = senderId;
+        payload.DisplayName = connection.Name ?? "Misafir";
+        payload.Members = null;
         await relayService.ProcessPayloadAsync(
             payload, senderId);
 
         await BroadcastSecureAsync(senderId, payload);
+    }
+
+    private static readonly SemaphoreSlim presenceLock = new(1, 1);
+
+    private static async Task PublishMembersAsync()
+    {
+        await presenceLock.WaitAsync();
+        try
+        {
+            var members = connectedClients.Where(x => x.Value.Name != null)
+                .ToDictionary(x => x.Key, x => x.Value.Name!);
+            await BroadcastSecureAsync("", new RelayPayload
+            {
+                Mode = "secure", Type = "members", Members = members
+            });
+        }
+        finally { presenceLock.Release(); }
     }
 
     // Her güvenli alıcı için veriyi yeniden şifreler.
@@ -602,6 +636,11 @@ public class SecureChatServer
 
             ConnectionState recipient = kvp.Value;
 
+            if (payload.Type == "members" && !payload.Members!.ContainsKey(kvp.Key))
+                continue;
+            if (payload.Type != "members" && payload.RecipientId != null && payload.RecipientId != kvp.Key)
+                continue;
+
             if (recipient.Mode != "secure")
             {
                 continue;
@@ -616,6 +655,9 @@ public class SecureChatServer
                 {
                     continue;
                 }
+
+                if (payload.Type == "members")
+                    payload.RecipientId = kvp.Key;
 
                 SecureRelayPacket encryptedPacket;
 
