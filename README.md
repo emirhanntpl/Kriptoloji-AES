@@ -141,4 +141,4 @@ dotnet run --project CryptoBenchmark -c Release --no-build -- network 127.0.0.1 
 | [CryptoBenchmark](CryptoBenchmark) | Süre ve veri boyutu ölçümleri |
 | [ChatClient](ChatClient) | Eski JSON istemcisi. Yeni güvensiz mod deneyleri için SecureChatConsole kullanılır. |
 
-KriptoChat eğitim amaçlıdır ve bağımsız güvenlik denetiminden geçmemiştir.
+
