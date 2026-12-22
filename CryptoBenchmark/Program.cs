@@ -52,6 +52,10 @@ try
         BenchmarkOutput.SaveNetwork(directory, results, startedAt, host, port);
         Console.WriteLine($"40/40 ACK doğrulandı. CSV ve ortam: {Path.GetFullPath(directory)}");
     }
+    else if (mode == "manual-aes" && args.Length == 1)
+    {
+        ManualAesComparison.Run();
+    }
     else
     {
         PrintUsage();
@@ -70,7 +74,8 @@ catch (Exception ex)
 
 static void PrintUsage()
 {
-    Console.WriteLine("Yerel:   dotnet run --project CryptoBenchmark -c Release -- algorithm [çıktı-klasörü]");
-    Console.WriteLine("TCP:     dotnet run --project CryptoBenchmark -c Release -- network [sunucu] [port] [çıktı-klasörü]");
+    Console.WriteLine("Yerel:      dotnet run --project CryptoBenchmark -c Release -- algorithm [çıktı-klasörü]");
+    Console.WriteLine("TCP:        dotnet run --project CryptoBenchmark -c Release -- network [sunucu] [port] [çıktı-klasörü]");
+    Console.WriteLine("Manuel AES: dotnet run --project CryptoBenchmark -c Release -- manual-aes");
     Console.WriteLine("Varsayılan: algorithm; TCP varsayılanı: 127.0.0.1:6161. Her çalıştırma ilgili CSV dosyalarını yeniler.");
 }
