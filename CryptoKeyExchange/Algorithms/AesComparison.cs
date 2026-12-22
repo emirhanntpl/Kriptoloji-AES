@@ -13,6 +13,13 @@ public sealed record AesComparisonResult(byte[] Manual, byte[] Library)
 /// <summary>Manuel AES-128 ile .NET AES çıktılarının eğitim amaçlı karşılaştırması.</summary>
 public static class AesComparison
 {
+    public const string DemoKey = "KriptolojiAnahtr";
+    public const string DemoText = "GuvenliMesaj1234";
+    public const string RepeatedText = "BLOK_AYNI_123456BLOK_AYNI_123456";
+    public const string FipsKeyHex = "2B7E151628AED2A6ABF7158809CF4F3C";
+    public const string FipsPlainHex = "3243F6A8885A308D313198A2E0370734";
+    public const string FipsExpectedHex = "3925841D02DC09FBDC118597196A0B32";
+
     public static AesComparisonResult Compare(byte[] plaintext, byte[] key,
         AesComparisonMode mode, PaddingMode padding, byte[]? vector = null)
     {

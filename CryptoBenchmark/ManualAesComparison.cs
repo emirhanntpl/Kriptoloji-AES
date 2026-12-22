@@ -14,20 +14,18 @@ public static class ManualAesComparison
     public static void Run()
     {
         Console.WriteLine("=== 1. NIST FIPS 197 TEST VEKTÖRÜ DOĞRULAMASI ===");
-        byte[] fipsKey = Convert.FromHexString("2B7E151628AED2A6ABF7158809CF4F3C");
-        byte[] fipsPlain = Convert.FromHexString("3243F6A8885A308D313198A2E0370734");
-        byte[] fipsExpected = Convert.FromHexString("3925841D02DC09FBDC118597196A0B32");
-        byte[] fipsActual = ManualAes128.EncryptBlock(fipsPlain, fipsKey);
-
-        bool fipsMatch = fipsActual.SequenceEqual(fipsExpected);
-        Console.WriteLine($"Beklenen (FIPS 197) : {Convert.ToHexString(fipsExpected)}");
-        Console.WriteLine($"ManualAes128 Çıktı  : {Convert.ToHexString(fipsActual)}");
+        var fips = AesComparison.Compare(Convert.FromHexString(AesComparison.FipsPlainHex),
+            Convert.FromHexString(AesComparison.FipsKeyHex), AesComparisonMode.Ecb, PaddingMode.None);
+        bool fipsMatch = fips.Matches && Convert.ToHexString(fips.Manual) == AesComparison.FipsExpectedHex;
+        Console.WriteLine($"Beklenen (FIPS 197) : {AesComparison.FipsExpectedHex}");
+        Console.WriteLine($"ManualAes128 Çıktı  : {Convert.ToHexString(fips.Manual)}");
+        Console.WriteLine($"Aes.Create Çıktı    : {Convert.ToHexString(fips.Library)}");
         Console.WriteLine($"Eşleşti mi?         : {fipsMatch}\n");
         if (!fipsMatch)
-            throw new CryptographicException("ManualAes128 FIPS 197 test vektörüyle eşleşmedi.");
+            throw new CryptographicException("AES çıktıları FIPS 197 test vektörüyle eşleşmedi.");
 
-        byte[] key = Encoding.UTF8.GetBytes("KriptolojiAnahtr");   // 16 bayt (AES-128)
-        byte[] plain16 = Encoding.UTF8.GetBytes("GuvenliMesaj1234"); // Tam 16 bayt (1 blok)
+        byte[] key = Encoding.UTF8.GetBytes(AesComparison.DemoKey);
+        byte[] plain16 = Encoding.UTF8.GetBytes(AesComparison.DemoText);
 
         Console.WriteLine("=== 2. AYNI GİRDİ: MANUEL vs KÜTÜPHANE (ECB + Padding Yok) ===");
         byte[] manualEcb = ManualAes128.EncryptBlock(plain16, key);
@@ -53,7 +51,7 @@ public static class ManualAesComparison
         Console.WriteLine("Neden: PKCS#7, eksik baytları dolgu değeriyle tamamlar; girdi tam 16 B olsa bile sona 16 adet 0x10 baytlık tam bir blok daha ekler.\n");
 
         Console.WriteLine("=== 4. ÇALIŞMA MODU FARKI (TEKRARLI BLOKLAR: ECB vs CBC vs CTR) ===");
-        byte[] repeated32 = Encoding.UTF8.GetBytes("BLOK_AYNI_123456BLOK_AYNI_123456");
+        byte[] repeated32 = Encoding.UTF8.GetBytes(AesComparison.RepeatedText);
         byte[] manualBlock1 = ManualAes128.EncryptBlock(repeated32[..16], key);
         byte[] manualBlock2 = ManualAes128.EncryptBlock(repeated32[16..], key);
 
