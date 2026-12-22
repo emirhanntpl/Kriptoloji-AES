@@ -1,48 +1,124 @@
-# Kriptoloji-AES
+# KriptoChat — Güvenli Haberleşme Projesi
 
-## KriptoChat
+Karadeniz Teknik Üniversitesi · Of Teknoloji Fakültesi · Yazılım Mühendisliği Bölümü · Kriptoloji Dersi (2026–2027)
 
-Windows'ta iki başlatıcı da aynı arayüzden iki pencere açar. Sunucu zaten çalışıyorsa yeniden kullanılır.
+İki istemcinin merkezi bir TCP sunucusu (`6161` portu) üzerinden metin ve PDF dosyası paylaşabildiği, **güvensiz (şifresiz)**, **standart güvenli (AES-128 CTR + HMAC)** ve **uçtan uca şifreli (AES-256-GCM + ECDSA + DPAPI)** çalışma modlarını destekleyen .NET 10 uygulaması.
 
-- `start.bat` standart modda başlar. AES ve HMAC bağlantıyı korur. Sunucu içeriği okuyabilir, metni konsola yazar ve PDF dosyalarını kaydeder. Kod doğrulama gerekmez.
-- `start-secure.bat` uçtan uca modda başlar. Aşağıdaki doğrulama adımları bu mod içindir.
+> **Önemli Mimari Not:** RSA-2048, Diffie-Hellman (2048-bit), ECDH (P-256) ve ML-KEM-768 (Kyber) doğrudan mesaj içeriğini değil, oturumun AES anahtarını paylaşmak için kullanılır. Uygulama düzeyindeki tüm metin ve PDF verileri AES ile şifrelenir.
 
-Sol alttaki **Mod değiştir** düğmesi onayla birlikte geçmişi ve taslakları temizler. Bağlıysanız yeni modda tekrar bağlanır. Yalnızca aynı moddaki kişiler birbirini görür.
+---
 
-### Elle başlatma ve uçtan uca doğrulama
+## Proje Yapısı
 
-Windows ve .NET 10 SDK ile proje klasöründe sunucuyu çalıştırın.
+| Proje / Klasör | Açıklama | Hedef Çatı |
+|---|---|---|
+| `ChatServer` | TCP `6161` dinleyicisi, 4 algoritmalı anahtar değişimi, HMAC kanıt doğrulama (`KeyConfirmationService`), AES-128 CTR + HMAC yönlendirme (`AesEncryptionService`) ve PDF kayıt servisi (`RelayService`). | `net10.0` |
+| `CryptoKeyExchange` | `RsaKeyExchange`, `DhKeyExchange`, `EcdhKeyExchange`, `KyberKeyExchange` (ML-KEM-768), `KeyDerivationService` (HKDF-SHA256) ve kütüphanesiz [`ManualAes128`](CryptoKeyExchange/Algorithms/ManualAes128.cs). | `net10.0` |
+| `SecureChatConsole` | Adına rağmen **Windows Forms** masaüstü uygulamasıdır (**KriptoChat**). İki mod destekler: Standart güvenli (`--standard`) ve Uçtan uca (`--secure`). | `net10.0-windows` |
+| `ChatClient` | İlk güvensiz (`unsecure`) mod masaüstü istemcisi. Wireshark'ta şifresiz metin ve Base64 PDF trafiğini gözlemlemek için kullanılır. | `net10.0-windows` |
+| `ChatServerTest` | 4 anahtar değişimi, hatalı HMAC reddi, güvenli metin/PDF aktarımı ve hatalı etiket kontrolünü içeren 8'li entegrasyon test projesi. | `net10.0` |
+| `CryptoBenchmark` | 4 algoritmanın yerel ve TCP handshake süre/boyut ölçümlerini CSV/JSON olarak üreten benchmark ve `manual-aes` karşılaştırma aracı. | `net10.0` |
+| `Wireshark` | İki fiziksel bilgisayarda 5 mod için `.pcapng` yakalama ve doğrulama rehberi. | Belge |
+
+---
+
+## Gereksinimler ve Kurulum
+
+- **.NET 10 SDK** (Sunucu tarafı Fedora/Linux veya Windows üzerinde çalışabilir; masaüstü istemciler `net10.0-windows` hedefler ve çalıştırmak için Windows gerekir.)
+- **NuGet Bağımlılığı:** `BouncyCastle.Cryptography` `2.7.0` (`CryptoKeyExchange` içinde RFC 7919 `ffdhe2048` DH ve FIPS 203 `ML-KEM-768` için kullanılır; RSA, ECDH, AES-GCM, HKDF, HMAC ve DPAPI için .NET standart kütüphaneleri kullanılır.)
+
+### Derleme
+
+Windows'ta depo kökünden (`cryptology.sln` tüm 6 projeyi içerir):
 
 ```powershell
-dotnet run --project ChatServer
+dotnet build cryptology.sln -c Release
 ```
 
-Her kullanıcı için ayrı terminalde güvenli istemciyi başlatın.
+Linux / Fedora'da sunucu veya tüm çözümü (Windows hedefleme bayrağı ile) derlemek için:
+
+```bash
+dotnet build ChatServer/ChatServer.csproj -c Release
+dotnet build cryptology.sln -c Release -p:EnableWindowsTargeting=true
+```
+
+---
+
+## Çalıştırma Adımları
+
+### A. Tek Bilgisayarda Hızlı Başlatma (Windows)
+
+- **Standart Güvenli Mod (Sunucu + 2 KriptoChat penceresi):**
+  ```bat
+  start.bat
+  ```
+- **Uçtan Uca Şifreli Mod (Sunucu + 2 KriptoChat E2EE penceresi):**
+  ```bat
+  start-secure.bat
+  ```
+- **Güvensiz (`unsecure`) Mod (Wireshark karşılaştırması için):**
+  Ayrı terminallerde sunucu ve 2 adet eski istemci başlatın:
+  ```powershell
+  dotnet run --project ChatServer/ChatServer.csproj -c Release
+  dotnet run --project ChatClient/ChatClient.csproj -c Release
+  dotnet run --project ChatClient/ChatClient.csproj -c Release
+  ```
+  *(Not: `ChatClient` ilk paket gönderildiğinde sunucuya kaydolduğu için iki pencere de bağlandıktan sonra her ikisinden birer ilk mesaj gönderin.)*
+
+### B. İki Bilgisayarda Çalıştırma (Teslim / Wireshark Senaryosu)
+
+1. **Bilgisayar A (Sunucu — Fedora veya Windows):**
+   - Makinenin yerel ağ (LAN) IP adresini öğrenin (Windows: `ipconfig`, Linux: `ip -br address`).
+   - Güvenlik duvarında **TCP `6161`** portuna izin verin.
+   - Depo kökünden sunucuyu başlatın:
+     ```bash
+     dotnet run --project ChatServer/ChatServer.csproj -c Release
+     ```
+2. **Bilgisayar B (İstemciler — Windows):**
+   - İki ayrı terminalde seçilen moda göre istemcileri başlatın:
+     - Güvensiz mod: `dotnet run --project ChatClient/ChatClient.csproj -c Release`
+     - Güvenli / E2EE mod: `dotnet run --project SecureChatConsole/SecureChatConsole.csproj -c Release` (standart mod için sonuna `-- --standard` eklenebilir)
+   - Her iki pencerede de **IP** kutusuna Bilgisayar A'nın LAN IP adresini, **Port** kutusuna `6161` girin.
+   - Güvenli istemcide yöntemlerden birini (**`RSA`**, **`DH`**, **`ECC`**, **`KYBER`**) seçip **Bağlan**'a basın.
+3. **Doğrulama ve Mesajlaşma:**
+   - **Standart modda:** Anahtar değişimi ve ACK doğrulaması tamamlandığında doğrudan metin veya **+ PDF** (en fazla 20 MB) gönderebilirsiniz. Sunucu içeriği çözer, konsola yazar ve PDF'leri `ReceivedFiles/` klasörüne kaydeder.
+   - **Uçtan uca (E2EE) modda:** Soldan karşı kullanıcıyı seçip **Kodu doğrula** butonuna basın; iki taraf da kendi ekranındaki 32 haneli parmak izi kodunu doğruladıktan sonra mesajlaşabilir. Doğrulanan kimlikler `%LOCALAPPDATA%\KriptoChat\Profiles` altında Windows DPAPI ile saklanır; sonraki bağlantılarda aynı profil seçildiğinde otomatik doğrulanır. Alınan PDF'ler istemcide `Downloads/` klasörüne kaydedilir.
+
+---
+
+## Testler, Manuel AES ve Performans Ölçümleri
+
+### 1. Entegrasyon Testleri (8/8)
+Sunucu ayrı bir terminalde çalışırken:
 
 ```powershell
-dotnet run --project SecureChatConsole
+dotnet run --project ChatServerTest/ChatServerTest.csproj
+```
+- 4 algoritma (`RSA`, `DH`, `ECC`, `KYBER`) ile anahtar değişimi ve ACK doğrulaması
+- Hatalı HMAC kanıtının reddi
+- Güvenli metin aktarımı, güvenli PDF aktarımı ve hatalı HMAC etiketinin reddi
+
+### 2. Sıfırdan Manuel AES-128 ve Kütüphane Karşılaştırması
+[`ManualAes128`](CryptoKeyExchange/Algorithms/ManualAes128.cs) sınıfını NIST FIPS 197 test vektörü ve `System.Security.Cryptography.Aes` (ECB/NoPadding, PKCS7, CBC, CTR ve IV farkları) ile karşılaştırmak için:
+
+```powershell
+dotnet run --project CryptoBenchmark/CryptoBenchmark.csproj -- manual-aes
 ```
 
-1. Görünen adı, sunucu adresini ve portu girin. Aynı bilgisayarda varsayılan adres 127.0.0.1 ve port 6161.
-2. RSA, DH, ECC veya KYBER seçip **Bağlan** düğmesine basın. Yöntemi değiştirmek için yeniden bağlanın.
-3. Soldan bir kişi seçip **Kodu doğrula** düğmesine basın. İki kişi de kendi ekranındaki 32 haneli kodu yüz yüze veya kimliği doğrulanmış başka bir kanaldan paylaşmalı ve diğerinin kodunu girmeli. Kod eşleşmezse göndermeyin. Bu adım ilk tanışmada ve kimlik değiştiğinde gerekir. Sonraki bağlantılarda üstteki açılır listeden aynı profili seçin. Rastgele Misafir adıyla yeni profil açarsanız doğrulama tekrarlanır.
-4. İki taraf da doğrulamayı bitirdikten sonra Enter ile mesaj veya **+ PDF** ile en fazla 20 MB PDF gönderin. Doğrulanmamış göndericilerin iletileri atılır. Alınan PDF dosyaları istemcinin Downloads dizinine açık biçimde kaydedilir.
-5. Genel sohbette gönderici çevrimiçi listedeki herkesin kodunu doğrulamalıdır. Her alıcıya ayrı bir şifreli kopya gider. Üyelik listesi sunucudan gelir. Sunucu bir üyeyi gizleyebilir veya iletileri düşürebilir. Teslim garantisi yoktur.
+### 3. Anahtar Değişimi Performans Ölçümü (Benchmark)
+Her algoritma için 1 ısınma + 10 ölçüm (toplam 40 tur) çalıştırıp sonuçları `CryptoBenchmark/Results/` altına CSV/JSON olarak kaydeder:
 
-## Güvenlik kapsamı
+```powershell
+# Yerel anahtar üretimi ve değişim süreleri
+dotnet run --project CryptoBenchmark/CryptoBenchmark.csproj -c Release -- algorithm
 
-### Otomatik kişi doğrulama
+# Gerçek TCP handshake süre ve boyutları (sunucu açıkken)
+dotnet run --project CryptoBenchmark/CryptoBenchmark.csproj -c Release -- network 127.0.0.1 6161
+```
+Ayrıntılar için [CryptoBenchmark/README.md](CryptoBenchmark/README.md) ve [CryptoBenchmark/REPORT.md](CryptoBenchmark/REPORT.md) dosyalarına bakın.
 
-İlk görüşmede iki taraf kalıcı kimlik kodlarını bağımsız bir kanaldan karşılaştırır. Daha sonra uygulama her bağlantıda yeni oturum anahtarları üretir. Kalıcı ECDSA anahtarı profil adını ve oturumun açık anahtarlarını birlikte imzalar. Alıcı imzayı ve kayıtlı kimlik anahtarının özetini kontrol eder. Böylece RSA, DH, ECC veya KYBER seçimi değişse bile aynı kişi yeniden kod girmeden doğrulanır.
+### 4. Wireshark Paket Yakalama
+İki bilgisayarda 5 mod için yakalama filtresi (`tcp port 6161`) ve kayıt adımları [Wireshark/README.md](Wireshark/README.md) dosyasındadır.
 
-- İlk doğrulama kodu profil adı ve kimlik anahtarının SHA-256 özeti kullanılarak üretilen 128 bitlik bir değerdir. Aynı adla farklı anahtar gelirse **Kimlik değişti** uyarısı çıkar. Yeni kod doğrulanana kadar o kişiyle mesajlaşma engellenir. İmzası geçersiz bir paket kod girilerek onaylanamaz.
-- Windows DPAPI, özel anahtarı ve doğrulanmış kişi kayıtlarını geçerli Windows hesabına bağlı olarak `%LOCALAPPDATA%\KriptoChat\Profiles` altında korur. Profiller aynı Windows hesabını kullanan kişiler arasında güvenlik sınırı oluşturmaz. İki yerel test penceresinde farklı adlar kullanın. Profil adı büyük/küçük harfe duyarlıdır.
-- Uçtan uca modda iki tarafın da bu sürümü kullanması gerekir. Önceki sürümdeki geçici kimlikler için ilk doğrulama yeniden yapılır.
-
-### Mesaj koruması
-
- Gönderenin seçimi RSA-OAEP-SHA256, DH, ECDH veya KYBER ile alıcı başına sır oluşturur. HKDF-SHA256 ile türetilen anahtarla AES-GCM metni, PDF adını ve içeriğini korur. ECDSA P-256 imzası göndericiyi, hedefi, sohbet türünü ve şifreli veriyi bağlar. Tekrarlanan zarflar oturum içinde reddedilir. Bağlantı katmanında AES ve HMAC ayrıca çalışır.
-
-Sunucu kullanıcı adlarını, açık anahtarları, gönderici ve alıcı kimliklerini, paket boyutlarını ve zamanlamayı görebilir. Bu istemcinin zarflarını açmaz veya PDF olarak kaydetmez. Eski istemci ve test protokolü ayrı tutulur ve uçtan uca koruma sunmaz.
-
-Bu eğitim protokolü bağımsız güvenlik denetiminden geçmedi. Oturum boyunca alıcı anahtarları sabittir. Mesaj başına ileri gizlilik garantisi yoktur. KYBER seçilse de imza klasik ECDSA kullanır. Her sohbette son 100 ileti bellekte tutulur. Yeni bağlantıda geçmiş sıfırlanır.
+### 5. Teknik Rapor
+Proje mimarisi, güvenli mod akışı, yöntem karşılaştırmaları, manuel AES doğrulaması ve görev dağılımı için [TEKNIK-RAPOR.md](TEKNIK-RAPOR.md) dosyasına bakın.
