@@ -1,8 +1,9 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 
 namespace CryptoKeyExchange.Algorithms;
 
-public enum AesComparisonMode { Ecb, Cbc }
+public enum AesComparisonMode { Ecb, Cbc, Ctr }
 
 public sealed record AesComparisonResult(byte[] Manual, byte[] Library)
 {
@@ -24,6 +25,17 @@ public static class AesComparison
 
         using var aes = Aes.Create();
         aes.Key = key;
+        if (mode == AesComparisonMode.Ctr)
+        {
+            if (padding != PaddingMode.None)
+                throw new ArgumentException("CTR modunda dolgu kullanılmaz.", nameof(padding));
+            if (vector?.Length != 12)
+                throw new ArgumentException("CTR için 12 baytlık nonce gerekir.", nameof(vector));
+
+            // Her iki tarafta aynı sayaç düzeni, farklı AES blok şifreleyicileri.
+            return new(TransformCtr(plaintext, vector, block => ManualAes128.EncryptBlock(block, key)),
+                TransformCtr(plaintext, vector, block => aes.EncryptEcb(block, PaddingMode.None)));
+        }
 
         if (mode is not (AesComparisonMode.Ecb or AesComparisonMode.Cbc))
             throw new ArgumentOutOfRangeException(nameof(mode), "Desteklenmeyen AES modu.");
@@ -61,5 +73,23 @@ public static class AesComparison
             if (iv != null) previous = encrypted;
         }
         return result;
+    }
+
+    private static byte[] TransformCtr(byte[] data, byte[] nonce, Func<byte[], byte[]> encryptBlock)
+    {
+        byte[] output = new byte[data.Length];
+        byte[] counterBlock = new byte[16];
+        nonce.CopyTo(counterBlock, 0);
+        uint counter = 0;
+        for (int offset = 0; offset < data.Length; offset += 16)
+        {
+            BinaryPrimitives.WriteUInt32BigEndian(counterBlock.AsSpan(12), counter++);
+            byte[] stream = encryptBlock(counterBlock);
+            int count = Math.Min(16, data.Length - offset);
+            for (int i = 0; i < count; i++)
+                output[offset + i] = (byte)(data[offset + i] ^ stream[i]);
+            CryptographicOperations.ZeroMemory(stream);
+        }
+        return output;
     }
 }
