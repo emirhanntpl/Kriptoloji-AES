@@ -2,7 +2,7 @@
 
 Mevcut RSA-2048, DH ffdhe2048, ECDH P-256 ve ML-KEM-768 implementasyonlarını ölçer. Her yöntem için **1 ısınma + 10 kayıtlı tur** çalıştırılır. Yerel ve TCP modları birbirinden bağımsızdır; her mod 40 sonuç üretir. Isınma turları CSV'ye yazılmaz.
 
-[Proje raporu (PDF)](../docs/KriptoChat.pdf) · [İki fiziksel bilgisayarda Wireshark rehberi](../Wireshark/README.md)
+[Proje raporu (PDF)](../docs/KriptoChat.pdf)
 
 ## Derleme ve yerel ölçüm
 

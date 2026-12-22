@@ -89,8 +89,6 @@ Test-NetConnection 192.168.1.10 -Port 6161
 
 ## Wireshark ile karşılaştırma
 
-[İki bilgisayarda paket yakalama rehberi](Wireshark/README.md)
-
 1. A ve B'de etkin Wi-Fi veya Ethernet arayüzünü seçin. **Bağlan** düğmesine basmadan önce yakalamayı başlatın. Yakalama filtresi olarak `tcp port 6161` kullanın.
 2. Önce güvensiz modda bir deneme mesajı ve küçük bir PDF gönderin. İki taraftaki kayıtları ayrı adlarla `.pcapng` olarak kaydedin.
 3. Standart modda RSA, DH, ECC ve KYBER için bağlantıyı ayrı ayrı yeniden kurup aynı deneyi tekrarlayın.
