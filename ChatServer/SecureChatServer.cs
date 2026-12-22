@@ -90,6 +90,13 @@ public class SecureChatServer
                 byte[] dataBuffer = await ReadFrameAsync(
                     connection.Stream, MaxPacketSize);
 
+                if (PlainFrame.Matches(dataBuffer))
+                {
+                    await HandlePlainAsync(connection, PlainFrame.Decode(dataBuffer));
+                    continue;
+                }
+                if (connection.Mode == "plain") throw new InvalidDataException("Oturum modu değiştirilemez.");
+
                 KeyExchangePacket packet =
                     JsonSerializer.Deserialize<KeyExchangePacket>(dataBuffer)
                     ?? throw new InvalidDataException("Paket okunamadı.");
@@ -204,7 +211,7 @@ public class SecureChatServer
         finally
         {
             if (connectedClients.TryRemove(clientId, out var departed) && departed.Name != null)
-                await PublishMembersAsync();
+                await (departed.Mode == "plain" ? PublishPlainAsync() : PublishMembersAsync());
 
             Console.WriteLine(
                 $"[AYRILMA] İstemci bağlantısı kapatıldı. ID: {clientId}");
@@ -621,6 +628,67 @@ public class SecureChatServer
         await BroadcastSecureAsync(senderId, payload, connection.Name != null);
     }
 
+    private static async Task HandlePlainAsync(ConnectionState connection, RelayPayload message)
+    {
+        string id = connection.Session.ClientId;
+        if (message.Type == "join" && connection.Mode == null)
+        {
+            var name = message.DisplayName?.Trim() ?? "";
+            if (name.Length is < 1 or > 24 || name.Any(c => !char.IsLetterOrDigit(c) && !" ._-".Contains(c)))
+                throw new InvalidDataException("Geçersiz ad.");
+            connection.Mode = "plain";
+            connection.Name = name;
+            connectedClients.TryAdd(id, connection);
+            await PublishPlainAsync();
+            return;
+        }
+        if (connection.Mode != "plain" || message.Type is not ("text" or "file"))
+            throw new InvalidDataException("Önce güvensiz oturum açılmalı.");
+
+        var frame = PlainFrame.Encode(new RelayPayload
+        {
+            Type = message.Type, Mode = PlainFrame.Mode, SenderId = id, DisplayName = connection.Name,
+            RecipientId = message.RecipientId, FileName = message.FileName
+        }, message.Data ?? System.Text.Encoding.UTF8.GetBytes(message.Content!));
+        foreach (var (target, peer) in connectedClients)
+        {
+            if (peer.Mode == "plain" && target != id && (message.RecipientId == null || message.RecipientId == target))
+                await SendPlainAsync(peer, frame);
+        }
+    }
+
+    private static async Task SendPlainAsync(ConnectionState peer, byte[] frame)
+    {
+        try { await SendFrameAsync(peer, frame); }
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
+        {
+            peer.Session.Client.Close();
+        }
+    }
+
+    private static readonly SemaphoreSlim plainPresence = new(1, 1);
+
+    private static async Task PublishPlainAsync()
+    {
+        await plainPresence.WaitAsync();
+        try
+        {
+            var peers = connectedClients.Where(p => p.Value.Mode == "plain").ToArray();
+            var roster = new RelayPayload
+            {
+                Mode = PlainFrame.Mode, Type = "members",
+                Members = peers.ToDictionary(p => p.Key, p => p.Value.Name!),
+                Bundles = peers.ToDictionary(p => p.Key, _ => "")
+            };
+            foreach (var (id, peer) in peers)
+            {
+                roster.RecipientId = id;
+                await SendPlainAsync(peer, PlainFrame.Encode(roster));
+            }
+        }
+        finally { plainPresence.Release(); }
+    }
+
     private static readonly SemaphoreSlim presenceLock = new(1, 1);
 
     private static async Task PublishMembersAsync()
@@ -628,7 +696,7 @@ public class SecureChatServer
         await presenceLock.WaitAsync();
         try
         {
-            foreach (var snapshot in connectedClients.Where(x => x.Value.Name != null)
+            foreach (var snapshot in connectedClients.Where(x => x.Value.Name != null && x.Value.Mode == "secure")
                          .GroupBy(x => x.Value.Bundle == ""))
             {
                 var members = snapshot.ToDictionary(x => x.Key, x => x.Value.Name!);
@@ -728,4 +796,3 @@ public class SecureChatServer
         }
     }
 }
-    

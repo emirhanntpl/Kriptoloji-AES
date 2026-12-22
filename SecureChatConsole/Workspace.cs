@@ -11,16 +11,20 @@ public sealed partial class SecureChatForm
 
     private void ShowMode()
     {
-        modeButton.Text = endToEnd ? "Uçtan uca   ·   Mod değiştir" : "Standart   ·   Mod değiştir";
+        algorithmBox.Enabled = !plain && lifetime == null;
+        algorithmBox.Visible = !plain && !connected;
+        detail.ForeColor = plain ? Color.Firebrick : Jade;
+        modeButton.Text = plain ? "Güvensiz  ·  Mod değiştir" : endToEnd ? "Uçtan uca   ·   Mod değiştir" : "Standart   ·   Mod değiştir";
         Style(modeButton, endToEnd ? Jade : Ink);
         modeButton.Height = 38;
-        modeButton.BackColor = Paper;
-        compareButton.ForeColor = modeButton.ForeColor = endToEnd ? Jade : Ink;
+        compareButton.ForeColor = endToEnd ? Jade : Ink;
+        modeButton.BackColor = plain ? Color.Firebrick : Paper;
+        modeButton.ForeColor = plain ? Color.White : endToEnd ? Jade : Ink;
     }
 
     private void ChangeMode()
     {
-        endToEnd = !endToEnd;
+        mode = pendingMode;
         ShowMode();
         ResetThreads();
     }
@@ -73,7 +77,8 @@ public sealed partial class SecureChatForm
         {
             account.Height = connected ? 134 : 218;
             settings.Height = connected ? 48 : 128;
-            alias.Visible = algorithmBox.Visible = ipBox.Visible = portBox.Visible = !connected;
+            alias.Visible = ipBox.Visible = portBox.Visible = !connected;
+            algorithmBox.Visible = !plain && !connected;
             connectButton.Top = connected ? 3 : 84;
             connectButton.BackColor = connected ? Paper : Jade;
             connectButton.ForeColor = connected ? Ink : Color.White;
@@ -101,19 +106,31 @@ public sealed partial class SecureChatForm
             do { alias.Text = $"Misafir{Random.Shared.Next(100000, 1000000)}"; }
             while (alias.Items.Contains(alias.Text));
         }
-        modeButton.Click += (_, _) =>
+        var modes = new ContextMenuStrip();
+        Disposed += (_, _) => modes.Dispose();
+        modes.Items.Add("Standart • AES + HMAC", null, (_, _) => SelectMode(ChatMode.Standard));
+        modes.Items.Add("Uçtan uca • E2EE", null, (_, _) => SelectMode(ChatMode.EndToEnd));
+        var unsafeItem = modes.Items.Add("Güvensiz • Şifresiz (Wireshark)", null, (_, _) => SelectMode(ChatMode.Plain));
+        unsafeItem.ForeColor = Color.Firebrick;
+        modeButton.Click += (_, _) => modes.Show(modeButton, Point.Empty, ToolStripDropDownDirection.AboveRight);
+        void SelectMode(ChatMode next)
         {
-            string warning = endToEnd
-                ? "Standart modda sunucu mesajları okuyabilir ve PDF dosyalarını kaydeder."
-                : "Uçtan uca modda kişilerin kodlarını doğrulaman gerekecek.";
+            if (mode == next || !modeButton.Enabled) return;
+            string warning = next switch
+            {
+                ChatMode.Plain => "Güvensiz modda mesajlar ve PDF dosyaları şifrelenmez. Ağ trafiğini görenler içeriği okuyabilir veya değiştirebilir. Yalnızca örnek veri kullan.",
+                ChatMode.Standard => "Standart modda sunucu mesajları okuyabilir ve PDF dosyalarını kaydeder.",
+                _ => "Uçtan uca modda yeni kişilerin kodlarını doğrulaman gerekecek."
+            };
             if (MessageBox.Show(this, warning + "\nSohbet geçmişi ve taslaklar temizlenecek. Devam edilsin mi?",
                 "Mod değiştir", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2)
                 != DialogResult.Yes) return;
+            pendingMode = next;
             if (lifetime == null) { ChangeMode(); return; }
             switchPending = true;
             modeButton.Enabled = connectButton.Enabled = false;
             StopConnection();
-        };
+        }
         search.TextChanged += (_, _) => RefreshList();
 
         var header = new Panel { Dock = DockStyle.Top, Height = 76, Padding = new Padding(80, 9, 18, 10) };
