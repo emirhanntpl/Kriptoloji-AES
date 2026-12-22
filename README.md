@@ -1,8 +1,8 @@
 # KriptoChat
 
-**[Proje raporunu aç (PDF, 10 sayfa)](docs/KriptoChat.pdf)** · [Ölçüm sonuçları](CryptoBenchmark/REPORT.md) · [Wireshark rehberi](Wireshark/README.md)
-
 KriptoChat, iki veya daha fazla kişinin bir TCP sunucusu üzerinden mesaj ve PDF paylaşabildiği bir Windows uygulamasıdır. Aynı mesajı üç farklı modda göndererek ağ trafiğini izleyen birinin ve sunucunun hangi bilgileri görebildiğini karşılaştırabilirsiniz.
+
+**[KriptoChat Proje Raporu (PDF, 10 sayfa)](docs/KriptoChat.pdf)**
 
 Karadeniz Teknik Üniversitesi, Of Teknoloji Fakültesi, Yazılım Mühendisliği Bölümü<br>
 Kriptoloji grup projesi, 2026–2027<br>
@@ -89,12 +89,14 @@ Test-NetConnection 192.168.1.10 -Port 6161
 
 ## Wireshark ile karşılaştırma
 
+[İki bilgisayarda paket yakalama rehberi](Wireshark/README.md)
+
 1. A ve B'de etkin Wi-Fi veya Ethernet arayüzünü seçin. **Bağlan** düğmesine basmadan önce yakalamayı başlatın. Yakalama filtresi olarak `tcp port 6161` kullanın.
 2. Önce güvensiz modda bir deneme mesajı ve küçük bir PDF gönderin. İki taraftaki kayıtları ayrı adlarla `.pcapng` olarak kaydedin.
 3. Standart modda RSA, DH, ECC ve KYBER için bağlantıyı ayrı ayrı yeniden kurup aynı deneyi tekrarlayın.
 4. Görüntüleme filtresi olarak `tcp.port == 6161` kullanın. Pakete sağ tıklayıp **Follow → TCP Stream** ile akışı inceleyin.
 
-Güvensiz modda metin ve `%PDF-` başlığı görünür. Standart modda anahtar değişimi mesajlarını ve ardından `secure-data` paketlerini görebilirsiniz. Tek bilgisayarlı deneyde Npcap Loopback arayüzünü seçin. [Rapordaki görüntüler](docs/KriptoChat.pdf) yerel deneyden alınmıştır.
+Güvensiz modda metin ve `%PDF-` başlığı görünür. Standart modda anahtar değişimi mesajlarını ve ardından `secure-data` paketlerini görebilirsiniz. Tek bilgisayarlı deneyde Npcap Loopback arayüzünü seçin. Rapordaki görüntüler yerel deneyden alınmıştır.
 
 ## Manuel AES ve entegrasyon testleri
 
@@ -141,4 +143,4 @@ dotnet run --project CryptoBenchmark -c Release --no-build -- network 127.0.0.1 
 | [CryptoBenchmark](CryptoBenchmark) | Süre ve veri boyutu ölçümleri |
 | [ChatClient](ChatClient) | Eski JSON istemcisi. Yeni güvensiz mod deneyleri için SecureChatConsole kullanılır. |
 
-[Proje raporu (PDF)](docs/KriptoChat.pdf) ve [teknik notlar](TEKNIK-RAPOR.md) mimariyi ve deneyleri açıklar. KriptoChat eğitim amaçlıdır ve bağımsız güvenlik denetiminden geçmemiştir.
+KriptoChat eğitim amaçlıdır ve bağımsız güvenlik denetiminden geçmemiştir.

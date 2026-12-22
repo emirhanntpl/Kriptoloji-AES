@@ -2,7 +2,7 @@
 
 Mevcut RSA-2048, DH ffdhe2048, ECDH P-256 ve ML-KEM-768 implementasyonlarını ölçer. Her yöntem için **1 ısınma + 10 kayıtlı tur** çalıştırılır. Yerel ve TCP modları birbirinden bağımsızdır; her mod 40 sonuç üretir. Isınma turları CSV'ye yazılmaz.
 
-[Gerçek sonuçlar ve karşılaştırma raporu](REPORT.md) · [İki fiziksel bilgisayarda Wireshark rehberi](../Wireshark/README.md)
+[Proje raporu (PDF)](../docs/KriptoChat.pdf) · [İki fiziksel bilgisayarda Wireshark rehberi](../Wireshark/README.md)
 
 ## Derleme ve yerel ölçüm
 
@@ -124,4 +124,4 @@ Bu geliştirme ortamında sandbox soket açmayı ve bazı çok süreçli MSBuild
 dotnet build CryptoBenchmark/CryptoBenchmark.csproj -c Release -m:1 --disable-build-servers
 ```
 
-10 Aralık 2026 doğrulaması: benchmark ve solution Release derlemeleri 0 hata/0 uyarı; yerel 40/40, TCP 40/40 ve mevcut entegrasyon testleri 8/8. Fiziksel Wireshark kayıtları bekliyor. Ayrıntı ve kayıtlı koşuya ait sayılar [rapordadır](REPORT.md).
+10 Aralık 2026 doğrulaması: benchmark ve solution Release derlemeleri 0 hata/0 uyarı; yerel 40/40, TCP 40/40 ve mevcut entegrasyon testleri 8/8. Fiziksel Wireshark kayıtları bekliyor. [Ham ölçümler ve özet tablolar](Results/) CSV biçiminde saklanır.
