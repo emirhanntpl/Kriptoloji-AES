@@ -3,6 +3,11 @@ namespace SecureChatConsole;
 public sealed partial class SecureChatForm
 {
     private readonly Button modeButton = new() { Dock = DockStyle.Bottom };
+    private readonly Button compareButton = new()
+    {
+        Text = "&AES Karşılaştır", Dock = DockStyle.Fill,
+        AccessibleName = "Manuel AES ve .NET AES çıktılarını karşılaştır"
+    };
 
     private void ShowMode()
     {
@@ -10,7 +15,7 @@ public sealed partial class SecureChatForm
         Style(modeButton, endToEnd ? Jade : Ink);
         modeButton.Height = 38;
         modeButton.BackColor = Paper;
-        modeButton.ForeColor = endToEnd ? Jade : Ink;
+        compareButton.ForeColor = modeButton.ForeColor = endToEnd ? Jade : Ink;
     }
 
     private void ChangeMode()
@@ -78,8 +83,17 @@ public sealed partial class SecureChatForm
         connectButton.TextChanged += (_, _) => AccountState();
         account.Controls.AddRange([settings, profile, modeButton]);
         Round(modeButton, 18);
+        var tools = new Panel { Dock = DockStyle.Bottom, Height = 46, Padding = new Padding(0, 8, 0, 0) };
+        Style(compareButton, Paper);
+        Round(compareButton, 18);
+        compareButton.Click += (_, _) =>
+        {
+            using var dialog = new AesComparisonForm { StartPosition = FormStartPosition.CenterParent };
+            dialog.ShowDialog(this);
+        };
+        tools.Controls.Add(compareButton);
         ShowMode();
-        left.Controls.AddRange([contacts, finder, title, account]);
+        left.Controls.AddRange([contacts, finder, title, account, tools]);
         alias.Items.AddRange(IdentityProfile.Names().Order().ToArray());
         if (alias.Items.Count == 1) alias.SelectedIndex = 0;
         else
