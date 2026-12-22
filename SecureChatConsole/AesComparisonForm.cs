@@ -194,9 +194,16 @@ public sealed partial class SecureChatForm
 
         private string Explain(byte[] plain, PaddingMode pad)
         {
-            return pad == PaddingMode.PKCS7
+            if (Mode == AesComparisonMode.Ctr)
+                return "CTR dolgu eklemez. Aynı nonce ve sayaç bloklarını solda manuel AES, sağda .NET AES şifreler.";
+            string extra = pad == PaddingMode.PKCS7
                 ? $"PKCS#7, {plain.Length} baytlık girdiye {16 - plain.Length % 16} bayt dolgu ekledi."
                 : "Dolgu eklenmedi.";
+            if (Mode == AesComparisonMode.Cbc)
+                return $"{extra} CBC’de ilk blok IV ile işlenir. Yeni IV seçerek çıktının değişimini görebilirsiniz.";
+            if (plain.Length >= 32 && plain.AsSpan(0, 16).SequenceEqual(plain.AsSpan(16, 16)))
+                return $"{extra} ECB her bloğu ayrı işler. İlk iki girdi bloğu aynı olduğundan çıktıları da aynıdır.";
+            return $"{extra} ECB her 16 baytlık bloğu bağımsız şifreler.";
         }
 
         private void ShowError(string message)
