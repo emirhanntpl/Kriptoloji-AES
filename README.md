@@ -99,7 +99,26 @@ dotnet run --project ChatServerTest/ChatServerTest.csproj
 - Güvenli metin aktarımı, güvenli PDF aktarımı ve hatalı HMAC etiketinin reddi
 
 ### 2. Sıfırdan Manuel AES-128 ve Kütüphane Karşılaştırması
-[`ManualAes128`](CryptoKeyExchange/Algorithms/ManualAes128.cs) sınıfını NIST FIPS 197 test vektörü ve `System.Security.Cryptography.Aes` (ECB/NoPadding, PKCS7, CBC, CTR ve IV farkları) ile karşılaştırmak için:
+
+Windows'ta KriptoChat'in sol alt köşesinde **Mod değiştir** düğmesinin altındaki **AES Karşılaştır** düğmesine tıklayın (Alt+A). İki sohbet modunda da sunucuya bağlanmadan açılır. Yalnızca deneme verisi kullanın. Pencere sohbet anahtarını kullanmaz ve girdileri sunucuya göndermez.
+
+Yalnızca karşılaştırma penceresini başlatmak için aşağıdaki komutu çalıştırın.
+
+```powershell
+dotnet run --project SecureChatConsole -c Release -- --aes
+```
+
+| Deney | Ekranda kontrol edilecek sonuç |
+|---|---|
+| Tek blok | ECB ve dolgusuz girişte 16 baytlık çıktılar aynıdır. PKCS#7 seçildiğinde iki çıktı da 32 bayta çıkar. |
+| Kısa metin | “Merhaba” 7 bayttır. PKCS#7 ile 9 bayt dolgu eklenir. |
+| Tekrarlı bloklar | ECB'de ilk iki satır aynıdır. CBC'de **Yeni IV** ile iki sütun birlikte değişir. CTR'de iki uygulama aynı 12 baytlık nonce ve sayaç düzenini kullanır. |
+| NIST FIPS 197 | HEX girdi ve anahtar sabittir. Her iki sonuç da yayımlanmış test değeriyle karşılaştırılır. |
+| Özel giriş | Metin 1-64 UTF-8 baytı, deneme anahtarı 16 bayt olmalıdır. Dolgusuz ECB ve CBC için tam blok gerekir. |
+
+Pencere ve konsol [aynı karşılaştırma kodunu](CryptoKeyExchange/Algorithms/AesComparison.cs) kullanır. CTR'de sayaç bloklarını bir tarafta [ManualAes128](CryptoKeyExchange/Algorithms/ManualAes128.cs), diğer tarafta .NET AES-ECB şifreler. Buradaki ayarlar sohbetin şifreleme biçimini değiştirmez.
+
+Beş örneği konsolda çalıştırmak için aşağıdaki komutu kullanın.
 
 ```powershell
 dotnet run --project CryptoBenchmark/CryptoBenchmark.csproj -- manual-aes
