@@ -28,7 +28,7 @@ public sealed partial class SecureChatForm
             if (!item.Mine && current == "") Line(item.Author, 9, Jade);
             Round(card, 12);
             Line(item.Body, 11, Ink);
-            Line(item.Time + (item.Mine ? "   ·   Sunucuya gönderildi" : endToEnd ? "   ·   İmza + HMAC doğrulandı" : "   ·   HMAC doğrulandı"), 8, Color.DarkSlateGray);
+            Line(item.Time + (plain ? "   ·   Şifresiz" : item.Mine ? "   ·   Sunucuya gönderildi" : endToEnd ? "   ·   İmza + HMAC doğrulandı" : "   ·   HMAC doğrulandı"), 8, Color.DarkSlateGray);
             if (item.Path != null)
             {
                 var link = new LinkLabel { Text = "Klasörde göster", AutoSize = true, LinkColor = Jade };

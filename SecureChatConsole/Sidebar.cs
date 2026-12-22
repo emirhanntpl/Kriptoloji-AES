@@ -60,6 +60,7 @@ public sealed partial class SecureChatForm
         verifyButton.Text = trusted.Contains(current) ? "✓ Doğrulandı" : "Kodu doğrula";
         detail.Text = !connected ? "Bağlantı bekleniyor" : !threads[current].Online ? "Oturum kapandı" :
             changed.Contains(current) ? "Kimlik değişti. Yeniden doğrulama gerekli." :
+            plain ? "GÜVENSİZ  ·  Metin ve PDF açık gönderilir. Bütünlük denetimi yok." :
             !endToEnd ? $"{algorithmBox.Text} · AES + HMAC · Sunucu içeriği okuyabilir" :
             $"{algorithmBox.Text}   /   AES-GCM   ·   Uçtan uca   ·   HMAC (bağlantı)";
         SetMessageControls(connected && threads[current].Online && activeSend is not { IsCompleted: false });

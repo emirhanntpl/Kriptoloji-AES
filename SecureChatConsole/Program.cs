@@ -85,7 +85,10 @@ public sealed partial class SecureChatForm : Form
     private bool connected;
     private bool closing;
 
-    private bool endToEnd;
+    private enum ChatMode { Standard, EndToEnd, Plain }
+    private ChatMode mode, pendingMode;
+    private bool endToEnd => mode == ChatMode.EndToEnd;
+    private bool plain => mode == ChatMode.Plain;
     private bool switchPending;
 
     public SecureChatForm(bool secure = true)
@@ -102,7 +105,7 @@ public sealed partial class SecureChatForm : Form
 
         algorithmBox.SelectedIndex = 0;
 
-        endToEnd = secure;
+        mode = secure ? ChatMode.EndToEnd : ChatMode.Standard;
         CreateWorkspace();
 
         connectButton.Click += async (_, _) =>
@@ -191,13 +194,22 @@ public sealed partial class SecureChatForm : Form
                 stream = connection.GetStream();
 
 
-                aesKey = await ExchangeKeyAsync(
-                    stream, method, timeout.Token);
+                if (!plain) aesKey = await ExchangeKeyAsync(stream, method, timeout.Token);
             }
 
-            if (endToEnd) endpoint = await Task.Run(() => new Endpoint(name), cancellation.Token);
-            var join = new RelayPayload { Type = endToEnd ? "join" : "join-standard", Content = endpoint?.Bundle, Mode = "secure", DisplayName = name };
-            await SendAsync(stream, aesService.Encrypt(join, aesKey, AesEncryptionService.ClientToServer), cancellation.Token);
+            if (plain)
+            {
+                await WriteFrameAsync(stream, PlainFrame.Encode(new RelayPayload
+                {
+                    Mode = PlainFrame.Mode, Type = "join", DisplayName = name
+                }), cancellation.Token);
+            }
+            else
+            {
+                if (endToEnd) endpoint = await Task.Run(() => new Endpoint(name), cancellation.Token);
+                var join = new RelayPayload { Type = endToEnd ? "join" : "join-standard", Content = endpoint?.Bundle, Mode = "secure", DisplayName = name };
+                await SendAsync(stream, aesService.Encrypt(join, aesKey!, AesEncryptionService.ClientToServer), cancellation.Token);
+            }
             if (endToEnd && !alias.Items.Contains(name)) alias.Items.Add(name);
             connected = true;
             modeButton.Enabled = true;
@@ -211,7 +223,7 @@ public sealed partial class SecureChatForm : Form
 
             await ReceiveAsync(
                 stream!,
-                aesKey!,
+                aesKey,
                 cancellation.Token);
         }
         catch (OperationCanceledException)
@@ -263,7 +275,7 @@ public sealed partial class SecureChatForm : Form
             RefreshList();
             ipBox.Enabled = true;
             portBox.Enabled = true;
-            algorithmBox.Enabled = true;
+            algorithmBox.Enabled = !plain;
 
 
             if (closing)
@@ -297,7 +309,7 @@ public sealed partial class SecureChatForm : Form
     {
         if (!connected ||
             stream == null ||
-            aesKey == null ||
+            (!plain && aesKey == null) ||
             lifetime == null)
         {
             return;
@@ -334,7 +346,7 @@ public sealed partial class SecureChatForm : Form
 
         if (!connected ||
             stream == null ||
-            aesKey == null ||
+            (!plain && aesKey == null) ||
             lifetime == null)
         {
             return;
@@ -354,7 +366,7 @@ public sealed partial class SecureChatForm : Form
     // Veriyi AES ile şifreleyip sunucuya gönderir.
     private async Task SendPayloadAsync(
         NetworkStream networkStream,
-        byte[] key,
+        byte[]? key,
         string content,
         string? filePath,
         CancellationToken token)
@@ -394,6 +406,16 @@ public sealed partial class SecureChatForm : Form
             {
                 foreach (var recipient in targets)
                 {
+                    if (plain)
+                    {
+                        byte[] frame = PlainFrame.Encode(new RelayPayload
+                        {
+                            Mode = PlainFrame.Mode, Type = filename == null ? "text" : "file",
+                            RecipientId = group ? null : recipient.Id, FileName = filename
+                        }, bytes);
+                        await WriteFrameAsync(networkStream, frame, token);
+                        continue;
+                    }
                     var packet = await Task.Run(() =>
                     {
                         var wrapped = endToEnd
@@ -404,7 +426,7 @@ public sealed partial class SecureChatForm : Form
                                 RecipientId = group ? null : recipient.Id, FileName = filename,
                                 Content = filename == null ? content : Convert.ToBase64String(bytes)
                             };
-                        return aesService.Encrypt(wrapped, key, AesEncryptionService.ClientToServer);
+                        return aesService.Encrypt(wrapped, key!, AesEncryptionService.ClientToServer);
                     }, token);
                     await SendAsync(networkStream, packet, token);
                 }
@@ -452,23 +474,24 @@ public sealed partial class SecureChatForm : Form
     // Gelen şifreli verilerin şifresini çözer.
     private async Task ReceiveAsync(
         NetworkStream networkStream,
-        byte[] key,
+        byte[]? key,
         CancellationToken token)
     {
         while (!token.IsCancellationRequested)
         {
-            SecureRelayPacket packet =
-                await ReadAsync<SecureRelayPacket>(
-                    networkStream, token);
+            RelayPayload payload;
+            if (plain)
+            {
+                payload = PlainFrame.Decode(await ReadFrameAsync(networkStream, token));
+            }
+            else
+            {
+                var packet = await ReadAsync<SecureRelayPacket>(networkStream, token);
+                payload = await Task.Run(() => aesService.Decrypt(
+                    packet, key!, AesEncryptionService.ServerToClient), token);
+            }
 
-            RelayPayload payload = await Task.Run(
-                () => aesService.Decrypt(
-                    packet,
-                    key,
-                    AesEncryptionService.ServerToClient),
-                token);
-
-            if (payload.Mode != "secure")
+            if (payload.Mode != (plain ? PlainFrame.Mode : "secure"))
             {
                 throw new InvalidDataException(
                     "Geçersiz haberleşme modu.");
@@ -527,8 +550,7 @@ public sealed partial class SecureChatForm : Form
         RelayPayload payload,
         CancellationToken token)
     {
-        byte[] bytes = Convert.FromBase64String(
-            payload.Content ?? "");
+        byte[] bytes = plain ? payload.Data! : Convert.FromBase64String(payload.Content ?? "");
 
         try
         {
@@ -772,6 +794,11 @@ public sealed partial class SecureChatForm : Form
         byte[] data =
             JsonSerializer.SerializeToUtf8Bytes(packet);
 
+        await WriteFrameAsync(networkStream, data, token);
+    }
+
+    private static async Task WriteFrameAsync(NetworkStream networkStream, byte[] data, CancellationToken token)
+    {
         if (data.Length > MaxPacketSize)
         {
             throw new InvalidDataException(
@@ -801,6 +828,13 @@ public sealed partial class SecureChatForm : Form
         CancellationToken token,
         int maxPacketSize = MaxPacketSize) where T : class
     {
+        var data = await ReadFrameAsync(networkStream, token, maxPacketSize);
+        return JsonSerializer.Deserialize<T>(data) ?? throw new InvalidDataException("Paket okunamadı.");
+    }
+
+    private static async Task<byte[]> ReadFrameAsync(NetworkStream networkStream, CancellationToken token,
+        int maxPacketSize = MaxPacketSize)
+    {
         byte[] lengthBuffer = new byte[4];
 
         await networkStream.ReadExactlyAsync(
@@ -820,8 +854,6 @@ public sealed partial class SecureChatForm : Form
 
         await networkStream.ReadExactlyAsync(data, token);
 
-        return JsonSerializer.Deserialize<T>(data)
-               ?? throw new InvalidDataException(
-                   "Paket okunamadı.");
+        return data;
     }
 }
