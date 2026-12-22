@@ -18,7 +18,9 @@ internal static class Program
     static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        Application.Run(new SecureChatForm(!args.Contains("--standard")));
+        Application.Run(args.Contains("--aes")
+            ? new SecureChatForm.AesComparisonForm()
+            : new SecureChatForm(!args.Contains("--standard")));
     }
 }
 
