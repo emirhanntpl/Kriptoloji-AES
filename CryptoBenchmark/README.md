@@ -41,7 +41,7 @@ Başka fiziksel bilgisayardaki sunucu için örnek (adresi kendi sunucunuzla de�
 dotnet run --project CryptoBenchmark/CryptoBenchmark.csproj -c Release -- network 192.168.1.20 6161 CryptoBenchmark/Results/lan-run
 ```
 
-Sunucu LAN üzerinden erişilebilir olmalıdır. Bu komut metin/PDF aktarmaz; yalnızca handshake ölçer. Metin/PDF Wireshark kayıtları için [rehberi](../Wireshark/README.md) kullanın. Aynı makinedeki localhost ölçümü iki fiziksel bilgisayar şartını karşılamaz.
+Sunucu LAN üzerinden erişilebilir olmalıdır. Bu komut metin/PDF aktarmaz; yalnızca handshake ölçer. Aynı makinedeki localhost ölçümü iki fiziksel bilgisayar şartını karşılamaz.
 
 Kullanım yardımı:
 
