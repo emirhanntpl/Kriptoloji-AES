@@ -10,9 +10,9 @@ public sealed partial class SecureChatForm
     internal sealed class AesComparisonForm : Form
     {
         private const int MaxInputBytes = 64;
-        private enum Example { Single, Short, Repeated, Custom }
+        private enum Example { Single, Short, Repeated, Fips, Custom }
 
-        private readonly ComboBox example = Choices("Tek blok", "Kısa metin", "Tekrarlı bloklar", "Özel giriş");
+        private readonly ComboBox example = Choices("Tek blok", "Kısa metin", "Tekrarlı bloklar", "NIST FIPS 197", "Özel giriş");
         private readonly ComboBox mode = Choices("ECB", "CBC", "CTR");
         private readonly ComboBox padding = Choices("Yok", "PKCS#7");
         private readonly TextBox input = new() { AccessibleName = "Deneme metni" };
@@ -31,6 +31,7 @@ public sealed partial class SecureChatForm
         private bool loading;
 
         private AesComparisonMode Mode => (AesComparisonMode)mode.SelectedIndex;
+        private bool IsFips => example.SelectedIndex == (int)Example.Fips;
 
         public AesComparisonForm()
         {
@@ -102,14 +103,17 @@ public sealed partial class SecureChatForm
             if (loading) return;
             loading = true;
             var selected = (Example)example.SelectedIndex;
+            input.ReadOnly = key.ReadOnly = IsFips;
+            mode.Enabled = !IsFips;
             input.Text = selected switch
             {
+                Example.Fips => AesComparison.FipsPlainHex,
                 Example.Short => "Merhaba",
                 Example.Repeated => AesComparison.RepeatedText,
                 Example.Custom => "",
                 _ => AesComparison.DemoText
             };
-            key.Text = AesComparison.DemoKey;
+            key.Text = IsFips ? AesComparison.FipsKeyHex : AesComparison.DemoKey;
             mode.SelectedIndex = (int)AesComparisonMode.Ecb;
             blockPaddingIndex = selected is Example.Short or Example.Custom ? 1 : 0;
             loading = false;
@@ -130,7 +134,7 @@ public sealed partial class SecureChatForm
         {
             if (loading) return;
             bool ctr = Mode == AesComparisonMode.Ctr;
-            padding.Enabled = !ctr;
+            padding.Enabled = !IsFips && !ctr;
             loading = true;
             padding.SelectedIndex = ctr ? 0 : blockPaddingIndex;
             loading = false;
@@ -158,9 +162,9 @@ public sealed partial class SecureChatForm
         {
             if (loading) return;
             var pad = padding.SelectedIndex == 1 ? PaddingMode.PKCS7 : PaddingMode.None;
-            byte[] plain = Encoding.UTF8.GetBytes(input.Text);
-            byte[] testKey = Encoding.UTF8.GetBytes(key.Text);
-            string encoding = "UTF-8";
+            byte[] plain = IsFips ? Convert.FromHexString(input.Text) : Encoding.UTF8.GetBytes(input.Text);
+            byte[] testKey = IsFips ? Convert.FromHexString(key.Text) : Encoding.UTF8.GetBytes(key.Text);
+            string encoding = IsFips ? "HEX" : "UTF-8";
             inputLabel.Text = $"Metin ({encoding})  ·  {plain.Length} bayt";
             keyLabel.Text = $"Deneme anahtarı ({encoding})  ·  {testKey.Length} bayt";
             try
@@ -176,8 +180,8 @@ public sealed partial class SecureChatForm
                     var result = AesComparison.Compare(plain, testKey, Mode, pad, sharedVector);
                     manual.SetOutput(result.Manual);
                     library.SetOutput(result.Library);
-                    bool verified = result.Matches;
-                    string summary = $"Çıktılar eşleşti  ·  {result.Manual.Length} bayt";
+                    bool verified = result.Matches && (!IsFips || Convert.ToHexString(result.Manual) == AesComparison.FipsExpectedHex);
+                    string summary = IsFips ? "NIST FIPS 197 doğrulandı" : $"Çıktılar eşleşti  ·  {result.Manual.Length} bayt";
                     ShowStatus(verified ? summary : "Doğrulama başarısız", Explain(plain, pad), verified);
                 }
             }
@@ -194,6 +198,7 @@ public sealed partial class SecureChatForm
 
         private string Explain(byte[] plain, PaddingMode pad)
         {
+            if (IsFips) return $"İki uygulama için de beklenen çıktı  ·  {AesComparison.FipsExpectedHex}";
             if (Mode == AesComparisonMode.Ctr)
                 return "CTR dolgu eklemez. Aynı nonce ve sayaç bloklarını solda manuel AES, sağda .NET AES şifreler.";
             string extra = pad == PaddingMode.PKCS7
