@@ -1,144 +1,126 @@
 # KriptoChat
 
-KriptoChat, iki veya daha fazla kişinin bir TCP sunucusu üzerinden mesaj ve PDF paylaşabildiği bir Windows uygulamasıdır. Aynı mesajı üç farklı modda göndererek ağ trafiğini izleyen birinin ve sunucunun hangi bilgileri görebildiğini karşılaştırabilirsiniz.
+KriptoChat, Windows üzerinde çalışan bir metin ve PDF paylaşım uygulamasıdır. İstemciler TCP üzerinden bir sunucuya bağlanır. Standart modda bağlantılar AES-128-CTR ve HMAC-SHA256 kullanır. Anahtar kurulumu için RSA-2048, DH-2048, ECDH P-256 ve ML-KEM-768 seçenekleri bulunur.
 
-**[KriptoChat Proje Raporu (PDF, 10 sayfa)](docs/KriptoChat.pdf)**
+**[Güncel teknik rapor (PDF, 10 sayfa)](docs/KriptoChat.pdf)**
 
-Karadeniz Teknik Üniversitesi, Of Teknoloji Fakültesi, Yazılım Mühendisliği Bölümü<br>
+Karadeniz Teknik Üniversitesi · Of Teknoloji Fakültesi · Yazılım Mühendisliği Bölümü<br>
 Kriptoloji grup projesi, 2026–2027<br>
 Emirhan Topal, Furkan Aloğlu ve Nurten Kaval
 
-## Kurulum ve derleme
+## Rapordaki deneyler
 
-İstemci için Windows ve [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10) gerekir. Sunucu Windows veya Linux üzerinde çalışabilir. Aşağıdaki komutları PowerShell ya da Rider terminalinde çalıştırın.
+| Deney | Rapordaki yer |
+| --- | --- |
+| İki fiziksel bilgisayarın Wi-Fi topolojisi | s. 2 |
+| Standart modda anahtar kurulumu ve sunucunun iletim akışı | s. 3 |
+| Dört yöntem için 10 ölçümün ortalaması | s. 4 ve 10 |
+| Manuel AES ile .NET çıktılarının karşılaştırması | s. 5 |
+| Güvensiz ve Standart modun Wireshark karşılaştırması | s. 6–8 |
+| Sunucu ve istemci yakalamalarının dosya adları ve kare numaraları | s. 7 ve 10 |
+
+İki bilgisayarlı deneylerde aynı örnek metin ve 430 baytlık PDF, Güvensiz modda ve dört Standart oturumun her birinde alıcıya ulaştı. Wireshark yakalamaları her bilgisayarın Wi-Fi arayüzünde ayrı ayrı alındı. Tam ve oturum bazında ayrılmış `.pcapng` dosyaları, ekran görüntüleri ve ölçüm CSV’leri PDF’nin dosya eklerinde bulunur. Ekleri görmek için PDF’yi indirip dosya eklerini gösteren bir PDF okuyucuda açın.
+
+## Kurulum ve ilk deneme
+
+Windows Forms istemcisi için Windows ve [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10) gerekir. Sunucu Windows veya Linux üzerinde çalışabilir. Komutları depo kökünde çalıştırın.
 
 ```powershell
 git clone https://github.com/emirhanntpl/Kriptoloji-AES.git
 cd Kriptoloji-AES
-dotnet --version
 dotnet restore cryptology.sln -m:1
 dotnet build cryptology.sln -c Release --no-restore -m:1
 ```
 
-Depoyu daha önce indirdiyseniz doğrudan `cryptology.sln` dosyasının bulunduğu dizine geçin. Aşağıdaki `--no-build` komutları Release derlemesini kullanır. Kodu değiştirdikten sonra derleme adımını tekrarlayın.
+Tek bilgisayarda hızlı deneme için [start.bat](start.bat) ile Standart modda veya [start-secure.bat](start-secure.bat) ile Uçtan uca modda iki istemci açın. Her istemciye farklı bir ad verip `127.0.0.1:6161` adresine bağlanın.
 
-Yalnızca sunucuyu çalıştıracak bilgisayarda şu komut yeterlidir.
-
-```bash
-dotnet build ChatServer/ChatServer.csproj -c Release
-```
-
-## İlk sohbeti başlatma
-
-**Windows'ta hızlı deneme.** [start.bat](start.bat) standart modda, [start-secure.bat](start-secure.bat) uçtan uca modda iki istemci penceresi açar. Betikler çalışan sunucuyu kullanır veya yeni bir sunucu başlatır. İki pencereye farklı adlar girin ve **Bağlan** düğmesine basın.
-
-**Terminalden çalıştırma.** İlk terminalde sunucuyu başlatın ve açık bırakın.
+Sunucu ve istemciyi aşağıdaki komutlarla ayrı başlatabilirsiniz.
 
 ```powershell
+# Sunucu
 dotnet run --project ChatServer -c Release --no-build
-```
 
-İki ayrı terminalde aşağıdaki komutu birer kez çalıştırın. Üçüncü bir kullanıcı için aynı komutu yeni bir terminalde tekrarlayın.
-
-```powershell
+# Her istemci için ayrı bir terminal
 dotnet run --project SecureChatConsole -c Release --no-build -- --standard
 ```
 
-İki pencerede de `127.0.0.1` ve `6161` değerlerini kullanın. Bağlandıktan sonra **Genel sohbet** üzerinden mesaj gönderin. Birebir konuşma için soldaki listeden kişiyi seçin. **+ PDF** düğmesi seçilen dosyayı etkin konuşmaya gönderir. Dosya sınırı 20 MiB'dir.
-
-## Hangi modu seçmeliyim?
-
-Sol alttaki **Mod değiştir** menüsünden seçiminizi yapın. Aynı moddaki kullanıcılar birbirini görür. Mod değişimi açık bağlantıyı yeniler, sohbet geçmişini ve taslakları temizler.
-
-| Mod | Ağ üzerinden taşınan veri | Sunucunun erişimi |
-|---|---|---|
-| Güvensiz | Açık UTF-8 metin ve ham PDF baytları | İçeriği okuyabilir. Bütünlük kontrolü yoktur. |
-| Standart | AES-128-CTR ve HMAC-SHA256 ile korunan paketler | Metni açar, PDF'yi kaydeder ve alıcı için yeniden şifreler. |
-| Uçtan uca | Bağlantı korumasına ek olarak alıcıya özel AES-256-GCM ve ECDSA imzası | İç zarfı iletir. Oturumları, paket boyutlarını ve zamanlamayı görür. |
-
-> **Güvensiz modu yalnızca kontrollü bir ağda örnek verilerle deneyin.** İki pencerede de **Mod değiştir → Güvensiz** seçeneğini onaylayın. Bu modda anahtar değişimi yapılmaz.
-
-### Uçtan uca doğrulama
-
-```powershell
-dotnet run --project SecureChatConsole -c Release --no-build -- --secure
-```
-
-1. İki istemcide farklı profiller seçin ve bağlanın. Her pencerede soldan karşı tarafı seçip **Kodu doğrula** düğmesini açın.
-2. Kendi ekranınızdaki 32 haneli kodu yüz yüze veya kimliği doğrulanmış ayrı bir kanaldan paylaşın. Karşı tarafın kodunu alt kutuya girin. İki taraf da doğrulamayı tamamlamalıdır.
-3. Yeniden bağlanırken aynı profili seçin. Uygulama yeni oturum anahtarlarının imzasını kayıtlı kimlikle doğrular. Kimlik değişikliği uyarısında tekrar kod karşılaştırın.
-
-Genel sohbette gönderici her çevrimiçi alıcıyı doğrular. Her alıcıya ayrı bir şifreli kopya gider. Windows DPAPI, profil anahtarlarını ve kişi kayıtlarını geçerli Windows hesabına bağlı olarak korur. İndirilen PDF'ler uygulamanın `Downloads` klasöründe açık biçimde saklanır.
+Yalnızca sunucunun kurulacağı bilgisayarda `dotnet build ChatServer/ChatServer.csproj -c Release` yeterlidir. **Genel sohbet** aynı moddaki kullanıcılara ulaşır. Birebir konuşmak için soldan bir kullanıcı seçin. **+ PDF** düğmesi etkin konuşmaya dosya gönderir. Dosya sınırı 20 MiB’dir.
 
 ## İki bilgisayarda çalıştırma
 
-Her iki bilgisayarda aynı proje sürümünü kullanın. İki cihaz birbirine yerel ağdan erişebilmelidir.
+| Bilgisayar | Uygulamalar | İstemcinin bağlanacağı adres |
+| --- | --- | --- |
+| A | Bir sunucu, gönderen istemci ve Wireshark | `127.0.0.1:6161` |
+| B | Alıcı istemci ve Wireshark | A’nın yerel IPv4 adresi, port `6161` |
 
-| Bilgisayar | Çalıştırılacak uygulamalar | İstemcideki adres |
-|---|---|---|
-| A | Bir `ChatServer` ve bir `SecureChatConsole` | `127.0.0.1` |
-| B | Bir `SecureChatConsole` | A'nın Wi-Fi veya Ethernet IPv4 adresi |
-
-A'da `ipconfig` ile etkin ağın adresini bulun. Örneğin A'nın adresi `192.168.1.10` ise B'den aşağıdaki bağlantı kontrolünü yapın. Örnek adresi kendi adresinizle değiştirin.
+İki bilgisayarı aynı yerel ağa bağlayın. A’da `ipconfig` ile etkin Wi-Fi veya Ethernet arayüzünün IPv4 adresini bulun. B’de, aşağıdaki örnek IP’yi A’nın adresiyle değiştirerek bağlantıyı kontrol edin.
 
 ```powershell
 Test-NetConnection 192.168.1.10 -Port 6161
 ```
 
-`TcpTestSucceeded` değeri `False` ise A'da sunucunun çalıştığını, doğru IP adresini ve güvenlik duvarının özel ağda bu uygulamaya izin verdiğini kontrol edin. B'de ikinci bir sunucu başlatmayın. Linux sunucu kullanıyorsanız iki Windows istemcisini B'de açıp ikisini de A'nın adresine bağlayabilirsiniz.
+Bağlantı kurulmazsa A’da sunucunun açık olduğunu, IP adresini ve uygulamaya özel ağda güvenlik duvarı izni verildiğini kontrol edin.
 
-## Wireshark ile karşılaştırma
+## Çalışma modları
 
-1. A ve B'de etkin Wi-Fi veya Ethernet arayüzünü seçin. **Bağlan** düğmesine basmadan önce yakalamayı başlatın. Yakalama filtresi olarak `tcp port 6161` kullanın.
-2. Önce güvensiz modda bir deneme mesajı ve küçük bir PDF gönderin. İki taraftaki kayıtları ayrı adlarla `.pcapng` olarak kaydedin.
-3. Standart modda RSA, DH, ECC ve KYBER için bağlantıyı ayrı ayrı yeniden kurup aynı deneyi tekrarlayın.
-4. Görüntüleme filtresi olarak `tcp.port == 6161` kullanın. Pakete sağ tıklayıp **Follow → TCP Stream** ile akışı inceleyin.
+| Mod | Ağdaki veri | Sunucunun görevi |
+| --- | --- | --- |
+| **Güvensiz** | UTF-8 metin ve ham PDF baytları | İçeriği iletir. Bütünlük kontrolü uygulanmaz. |
+| **Standart** | AES-128-CTR ve HMAC-SHA256 ile korunan uygulama paketleri | Göndericinin paketini açar. PDF’yi kaydeder ve içeriği alıcının bağlantısı için yeniden şifreler. |
+| **Uçtan uca** | Bağlantı korumasına ek olarak alıcıya özel AES-256-GCM ve ECDSA imzası | Uçtan uca şifreli zarfı iletir. Oturumları, boyutları ve zamanlamayı görür. |
 
-Güvensiz modda metin ve `%PDF-` başlığı görünür. Standart modda anahtar değişimi mesajlarını ve ardından `secure-data` paketlerini görebilirsiniz. Tek bilgisayarlı deneyde Npcap Loopback arayüzünü seçin. Rapordaki görüntüler yerel deneyden alınmıştır.
+**Mod değiştir** menüsü bağlantıyı yeniler ve oturumun sohbet geçmişi ile taslaklarını temizler. Güvensiz modu kontrollü bir ağda örnek verilerle kullanın. Bu modda anahtar kurulumu yapılmaz.
 
-## Manuel AES ve entegrasyon testleri
+Uçtan uca modu komut satırından açmak için `dotnet run --project SecureChatConsole -c Release --no-build -- --secure` komutunu kullanın. İki istemcide de farklı profiller seçin. Karşı tarafı seçip **Kodu doğrula** penceresindeki 32 haneli kodları kimliği doğrulanmış ayrı bir kanaldan karşılaştırın. Aynı profille yeniden bağlanıldığında uygulama yeni oturum anahtarlarının imzasını kayıtlı kimlikle denetler. Kimlik değişikliği uyarısında kodları tekrar karşılaştırın. Profil anahtarları Windows DPAPI ile korunur. Alınan PDF’ler istemcinin `Downloads` klasöründe açık biçimde saklanır.
 
-**AES Karşılaştır** penceresi sunucu gerektirmez. Arayüzden **Alt+A** ile veya terminalden açabilirsiniz.
+## Wireshark ile deneyin tekrarı
+
+1. İki bilgisayarda etkin ağ arayüzünü seçin. Bağlantıyı kurmadan önce `tcp port 6161` yakalama filtresiyle kaydı başlatın.
+2. Güvensiz modda örnek metni ve PDF’yi gönderin. Alıcının ikisini de aldığını doğrulayın.
+3. Standart modda RSA, DH, ECC ve KYBER için ayrı bağlantılar açıp aynı metni ve PDF’yi gönderin. Arayüzdeki KYBER seçeneği ML-KEM-768 kullanır.
+4. Her bilgisayarın kaydını ayrı `.pcapng` dosyası olarak saklayın. Wireshark’ta `tcp.port == 6161` görüntüleme filtresi uygulayın.
+5. Güvensiz oturumda örnek metni ve `%PDF-` başlığını inceleyin. Standart oturumda anahtar değişimi, uygulama onayı (`key-exchange-ack`) ve `secure-data` paketlerini bulun.
+
+Tek bilgisayarlı denemede yerel bağlantıyı yakalamak için Npcap Loopback arayüzünü seçin. Raporda yerel deney ile iki bilgisayarlı Wi-Fi yakalamaları ayrı etiketlenmiştir.
+
+## AES karşılaştırması ve testler
+
+İstemcide **AES Karşılaştır** düğmesi veya **Alt+A** ile manuel AES-128 ve .NET çıktıları karşılaştırılabilir. Aynı anahtar, girdi ve parametrelerle alınan çıktıların eşleşmesi kontrol edilir. Örnekler blok modu, dolgu ve IV farklarını gösterir.
 
 ```powershell
+# AES karşılaştırma penceresi
 dotnet run --project SecureChatConsole -c Release --no-build -- --aes
-```
 
-[Manuel AES-128](CryptoKeyExchange/Algorithms/ManualAes128.cs) ve .NET çıktıları [aynı karşılaştırma koduyla](CryptoKeyExchange/Algorithms/AesComparison.cs) sınanır. Tek blok, kısa metin, tekrarlı bloklar, NIST FIPS 197 test vektörü ve özel giriş örnekleriyle dolgu, IV ve sayaç etkisini inceleyebilirsiniz.
-
-```powershell
-# Sunucu gerektirmeyen AES karşılaştırması
+# Konsolda AES test vektörleri ve mod karşılaştırması
 dotnet run --project CryptoBenchmark -c Release --no-build -- manual-aes
 
-# Yerel ChatServer 6161 portunda çalışırken
+# ChatServer 6161 portunda çalışırken entegrasyon testleri
 dotnet run --project ChatServerTest -c Release --no-build
 ```
 
-Sekiz entegrasyon testi dört anahtar değişimini, hatalı kanıtın reddini, güvenli metin ve PDF aktarımını ve hatalı HMAC etiketinin reddini kapsar.
+[Manuel AES-128](CryptoKeyExchange/Algorithms/ManualAes128.cs) ve [karşılaştırma kodu](CryptoKeyExchange/Algorithms/AesComparison.cs) depoda bulunur.
 
-## Anahtar değişimi ölçümleri
+## Anahtar kurulumu ölçümleri
 
-RSA-2048, DH-2048, ECDH P-256 ve ML-KEM-768 anahtar kurulumu için kullanılır. Arayüzdeki KYBER seçeneği ML-KEM-768'i çalıştırır. Her iki ölçümde de yöntem başına bir ısınma turu ve on ölçüm vardır.
+Yerel ve TCP ölçümlerinde her yöntem için bir ısınma turu ve on ölçüm çalıştırılır.
 
 ```powershell
-# Yerel anahtar üretimi ve değişimi
 dotnet run --project CryptoBenchmark -c Release --no-build -- algorithm ./olcumler/yerel
 
-# Sunucu açıkken TCP üzerinden anahtar kurulumu
+# ChatServer açıkken
 dotnet run --project CryptoBenchmark -c Release --no-build -- network 127.0.0.1 6161 ./olcumler/tcp
 ```
 
-[Ölçüm rehberi](CryptoBenchmark/README.md) ve [ham sonuçlar](CryptoBenchmark/Results) depoda bulunur. TCP ölçümü, uygulamanın ilk mesajından doğrulanmış ACK'ye kadar geçen süreyi ve uygulama baytlarını raporlar. TCP/IP başlıkları bu sayıya dahil değildir.
+Yerel ölçüm anahtar üretimi ve değişimini ayrı raporlar. TCP ölçümü uygulamanın ilk mesajından doğrulanmış ACK’ye kadar geçen süreyi ve iki yöndeki uygulama baytlarını ölçer. TCP/IP başlıkları bayt sayısına dahil edilmez. Ayrıntılar [ölçüm rehberinde](CryptoBenchmark/README.md) ve [ölçüm sonuçlarında](CryptoBenchmark/Results) bulunur.
 
-## Kaynak kod rehberi
+## Depo yapısı
 
 | Dizin | İçerik |
-|---|---|
-| [SecureChatConsole](SecureChatConsole) | Güncel Windows Forms arayüzü, üç mod, kişi doğrulama ve dosya aktarımı |
-| [ChatServer](ChatServer) | TCP oturumları, kişi listeleri, şifreleme ve yönlendirme |
-| [CryptoKeyExchange](CryptoKeyExchange) | Anahtar dağıtımı, HKDF ve manuel AES |
+| --- | --- |
+| [ChatServer](ChatServer) | TCP sunucusu ve mesaj/PDF yönlendirme |
+| [SecureChatConsole](SecureChatConsole) | Güncel Windows Forms istemcisi |
+| [CryptoKeyExchange](CryptoKeyExchange) | Anahtar kurulumu, HKDF ve manuel AES |
 | [ChatServerTest](ChatServerTest) | Sunucu entegrasyon testleri |
-| [CryptoBenchmark](CryptoBenchmark) | Süre ve veri boyutu ölçümleri |
-| [ChatClient](ChatClient) | Eski JSON istemcisi. Yeni güvensiz mod deneyleri için SecureChatConsole kullanılır. |
-
-
+| [CryptoBenchmark](CryptoBenchmark) | AES doğrulaması ile süre ve bayt ölçümleri |
+| [ChatClient](ChatClient) | Eski JSON istemcisi |
+| [docs](docs) | Teknik rapor ve PDF içine gömülü deney kanıtları |
